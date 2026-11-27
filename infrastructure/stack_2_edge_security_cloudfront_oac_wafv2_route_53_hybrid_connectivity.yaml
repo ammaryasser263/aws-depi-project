@@ -1,0 +1,322 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DEPI Enterprise Cloud Security - Stack 2 (M3, M4 & M5): CloudFront OAC, Private S3, Security Headers, WAFv2 (6 Managed Rules + Rate Limit), Route 53 HC, VPC Peering, TGW, S2S VPN, Client VPN'
+
+Parameters:
+  VpcId: { Type: String }
+  PrivateAppSubnetA: { Type: String }
+  PrivateAppSubnetB: { Type: String }
+  PrivateAppRTB: { Type: String }
+  SgClientVpn: { Type: String }
+  AlbDnsName: { Type: String }
+  ClientVpnCertArn: { Type: String }
+  OriginVerifySecret:
+    Type: String
+    NoEcho: true
+    Default: REPLACE_WITH_SECRET_HEADER_TOKEN
+
+Resources:
+  # ================= 1. PRIVATE S3 STATIC ORIGIN & CLOUDFRONT OAC (M4) =================
+  StaticAssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub depi-edge-static-${AWS::AccountId}
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  CloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: depi-oac-s3-static-prod
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: depi-edge-security-headers
+        SecurityHeadersConfig:
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: true
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+            Override: true
+
+  # ================= 2. AWS WAFv2 GLOBAL (6 MANAGED RULES + RATE LIMIT) (M5) =================
+  WafLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: aws-waf-logs-depi-edge-prod
+      RetentionInDays: 7
+
+  EdgeWafWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: depi-waf-acl-edge-prod
+      Scope: CLOUDFRONT
+      DefaultAction: { Allow: {} }
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        MetricName: depi-waf-acl-edge-prod
+        SampledRequestsEnabled: true
+      Rules:
+        - Name: Rate-Limit-HTTP-Flood-DDoS
+          Priority: 0
+          Action: { Block: {} }
+          Statement:
+            RateBasedStatement:
+              Limit: 100
+              AggregateKeyType: IP
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: RateLimitHttpFlood
+            SampledRequestsEnabled: true
+        - Name: AWS-AWSManagedRulesCommonRuleSet
+          Priority: 1
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesCommonRuleSet
+          VisibilityConfig: { CloudWatchMetricsEnabled: true, MetricName: CommonRuleSet, SampledRequestsEnabled: true }
+        - Name: AWS-AWSManagedRulesKnownBadInputsRuleSet
+          Priority: 2
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesKnownBadInputsRuleSet
+          VisibilityConfig: { CloudWatchMetricsEnabled: true, MetricName: KnownBadInputs, SampledRequestsEnabled: true }
+        - Name: AWS-AWSManagedRulesSQLiRuleSet
+          Priority: 3
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesSQLiRuleSet
+          VisibilityConfig: { CloudWatchMetricsEnabled: true, MetricName: SQLiRuleSet, SampledRequestsEnabled: true }
+        - Name: AWS-AWSManagedRulesLinuxRuleSet
+          Priority: 4
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesLinuxRuleSet
+          VisibilityConfig: { CloudWatchMetricsEnabled: true, MetricName: LinuxRuleSet, SampledRequestsEnabled: true }
+        - Name: AWS-AWSManagedRulesAmazonIpReputationList
+          Priority: 5
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesAmazonIpReputationList
+          VisibilityConfig: { CloudWatchMetricsEnabled: true, MetricName: IpReputation, SampledRequestsEnabled: true }
+        - Name: AWS-AWSManagedRulesAnonymousIpList
+          Priority: 6
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesAnonymousIpList
+          VisibilityConfig: { CloudWatchMetricsEnabled: true, MetricName: AnonymousIp, SampledRequestsEnabled: true }
+
+  WafLoggingConfig:
+    Type: AWS::WAFv2::LoggingConfiguration
+    Properties:
+      ResourceArn: !GetAtt EdgeWafWebAcl.Arn
+      LogDestinationConfigs:
+        - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WafLogGroup}"
+
+  # ================= 3. CLOUDFRONT DISTRIBUTION & ROUTE 53 HEALTH CHECK (M4) =================
+  EdgeCloudFront:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2
+        WebACLId: !GetAtt EdgeWafWebAcl.Arn
+        Origins:
+          - Id: ALB-Origin
+            DomainName: !Ref AlbDnsName
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 80
+            OriginCustomHeaders:
+              - HeaderName: X-Origin-Verify
+                HeaderValue: !Ref OriginVerifySecret
+          - Id: S3-Static-Origin
+            DomainName: !GetAtt StaticAssetsBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: ALB-Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /static/*
+            TargetOriginId: S3-Static-Origin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+
+  StaticBucketOacPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StaticAssetsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOACReadOnly
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${StaticAssetsBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${EdgeCloudFront}"
+
+  EdgeHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS
+        FullyQualifiedDomainName: !GetAtt EdgeCloudFront.DomainName
+        Port: 443
+        ResourcePath: /health
+        RequestInterval: 10
+        FailureThreshold: 3
+      HealthCheckTags: [{ Key: Name, Value: depi-r53-hc-edge-prod }]
+
+  # ================= 4. HYBRID CONNECTIVITY: PEERING, TGW, S2S VPN, CLIENT VPN (M3) =================
+  PartnerPeerVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.1.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: depi-vpc-partner-peer }]
+
+  CoreToPartnerPeering:
+    Type: AWS::EC2::VPCPeeringConnection
+    Properties:
+      VpcId: !Ref VpcId
+      PeerVpcId: !Ref PartnerPeerVpc
+      Tags: [{ Key: Name, Value: depi-peering-core-to-partner }]
+
+  RouteToPeerVpc:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateAppRTB
+      DestinationCidrBlock: 10.1.0.0/16
+      VpcPeeringConnectionId: !Ref CoreToPartnerPeering
+
+  TransitGatewayHub:
+    Type: AWS::EC2::TransitGateway
+    Properties:
+      Description: DEPI Enterprise Hybrid Transit Gateway Hub
+      AmazonSideAsn: 64512
+      AutoAcceptSharedAttachments: enable
+      DefaultRouteTableAssociation: enable
+      DefaultRouteTablePropagation: enable
+      Tags: [{ Key: Name, Value: depi-tgw-hub-prod }]
+
+  TgwCoreVpcAttachment:
+    Type: AWS::EC2::TransitGatewayAttachment
+    Properties:
+      TransitGatewayId: !Ref TransitGatewayHub
+      VpcId: !Ref VpcId
+      SubnetIds: [!Ref PrivateAppSubnetA, !Ref PrivateAppSubnetB]
+      Tags: [{ Key: Name, Value: depi-tgw-attach-core-vpc }]
+
+  OnPremCustomerGateway:
+    Type: AWS::EC2::CustomerGateway
+    Properties:
+      Type: ipsec.1
+      BgpAsn: 65000
+      IpAddress: 198.51.100.10
+      Tags: [{ Key: Name, Value: depi-cgw-onprem-hq }]
+
+  SiteToSiteVpn:
+    Type: AWS::EC2::VPNConnection
+    Properties:
+      Type: ipsec.1
+      TransitGatewayId: !Ref TransitGatewayHub
+      CustomerGatewayId: !Ref OnPremCustomerGateway
+      StaticRoutesOnly: true
+      Tags: [{ Key: Name, Value: depi-s2s-vpn-onprem-tgw }]
+
+  RouteToOnPremViaTgw:
+    Type: AWS::EC2::Route
+    DependsOn: TgwCoreVpcAttachment
+    Properties:
+      RouteTableId: !Ref PrivateAppRTB
+      DestinationCidrBlock: 192.168.0.0/16
+      TransitGatewayId: !Ref TransitGatewayHub
+
+  ClientVpnEndpoint:
+    Type: AWS::EC2::ClientVpnEndpoint
+    Properties:
+      Description: DEPI Mutual-TLS Client VPN for Private App Administration
+      ClientCidrBlock: 172.16.0.0/22
+      VpcId: !Ref VpcId
+      SecurityGroupIds: [!Ref SgClientVpn]
+      ServerCertificateArn: !Ref ClientVpnCertArn
+      SplitTunnel: true
+      AuthenticationOptions:
+        - Type: certificate-authentication
+          MutualAuthentication:
+            ClientRootCertificateChainArn: !Ref ClientVpnCertArn
+      ConnectionLogOptions: { Enabled: false }
+      TagSpecifications:
+        - ResourceType: client-vpn-endpoint
+          Tags: [{ Key: Name, Value: depi-client-vpn-prod }]
+
+  ClientVpnTargetAssoc:
+    Type: AWS::EC2::ClientVpnTargetNetworkAssociation
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      SubnetId: !Ref PrivateAppSubnetA
+
+  ClientVpnAuthRule:
+    Type: AWS::EC2::ClientVpnAuthorizationRule
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      TargetNetworkCidr: 10.0.0.0/16
+      AuthorizeAllGroups: true
+
+Outputs:
+  StaticBucketName: { Value: !Ref StaticAssetsBucket }
+  CloudFrontId: { Value: !Ref EdgeCloudFront }
+  CloudFrontDomain: { Value: !GetAtt EdgeCloudFront.DomainName }
+  WafWebAclArn: { Value: !GetAtt EdgeWafWebAcl.Arn }
+  WafLogGroupName: { Value: !Ref WafLogGroup }
+  Route53HealthCheckId: { Value: !Ref EdgeHealthCheck }
+  PeerVpcId: { Value: !Ref PartnerPeerVpc }
+  VpcPeeringId: { Value: !Ref CoreToPartnerPeering }
+  TransitGatewayId: { Value: !Ref TransitGatewayHub }
+  SiteToSiteVpnId: { Value: !Ref SiteToSiteVpn }
+  ClientVpnId: { Value: !Ref ClientVpnEndpoint }

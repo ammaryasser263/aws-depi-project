@@ -1,0 +1,13 @@
+[1/3] Fetching primary ENI IDs for AppEc2A and SensorEc2...
+AppEc2A ENI:   eni-095c39138e59cfba3
+SensorEc2 ENI: eni-053766801a934fb03
+[2/3] Deploying Stack 3 (depi-stack3-soc)... (~90 seconds)
+
+Waiting for changeset to be created..
+
+No changes to deploy. Stack depi-stack3-soc is up to date
+[3/3] Creating Amazon Athena Database (depi_soc_db) & VPC Flow Logs Table...
+Athena Table Creation Status: SUCCEEDED
+
+=== STACK 3 (PART A: SOC MONITORING) DEPLOYED! ===
+Now go grab Shots 00-36 + Shots 37-39 below while Flow Logs populate S3 & CloudWatch.

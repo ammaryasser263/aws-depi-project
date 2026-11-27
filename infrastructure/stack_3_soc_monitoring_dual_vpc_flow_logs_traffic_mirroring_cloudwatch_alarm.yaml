@@ -1,0 +1,233 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DEPI Enterprise Cloud Security - Stack 3 (M6): Dual VPC Flow Logs (S3 + CloudWatch), Nitro VXLAN Traffic Mirroring, CloudWatch Metric Filter & Security Alarm'
+
+Parameters:
+  VpcId:
+    Type: String
+    Description: Core Production VPC ID from Stack 1
+  AppEniId:
+    Type: String
+    Description: Primary ENI ID of AppEc2A (Traffic Mirroring Source)
+  SensorEniId:
+    Type: String
+    Description: Primary ENI ID of SecOps Sensor EC2 (Traffic Mirroring Target)
+
+Resources:
+  # ================= 1. S3 LOGS & ATHENA BUCKET =================
+  SocLogsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub depi-soc-logs-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  SocLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SocLogsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AWSLogDeliveryWrite
+            Effect: Allow
+            Principal:
+              Service: delivery.logs.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${SocLogsBucket.Arn}/flow-logs/AWSLogs/${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:*"
+          - Sid: AWSLogDeliveryAclCheck
+            Effect: Allow
+            Principal:
+              Service: delivery.logs.amazonaws.com
+            Action:
+              - s3:GetBucketAcl
+              - s3:ListBucket
+            Resource: !GetAtt SocLogsBucket.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:*"
+
+  # ================= 2. DUAL VPC FLOW LOGS (S3 + CLOUDWATCH) =================
+  FlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /depi/vpc/flow-logs
+      RetentionInDays: 7
+
+  FlowLogsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: depi-soc-flowlogs-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: vpc-flow-logs.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AllowFlowLogsToCW
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogGroups
+                  - logs:DescribeLogStreams
+                Resource: "*"
+
+  VpcFlowLogS3:
+    Type: AWS::EC2::FlowLog
+    DependsOn: SocLogsBucketPolicy
+    Properties:
+      ResourceId: !Ref VpcId
+      ResourceType: VPC
+      TrafficType: ALL
+      MaxAggregationInterval: 60
+      LogDestinationType: s3
+      LogDestination: !Sub "${SocLogsBucket.Arn}/flow-logs/"
+      Tags:
+        - Key: Name
+          Value: depi-flowlog-s3-athena
+
+  VpcFlowLogCw:
+    Type: AWS::EC2::FlowLog
+    DependsOn:
+      - FlowLogGroup
+      - FlowLogsRole
+    Properties:
+      ResourceId: !Ref VpcId
+      ResourceType: VPC
+      TrafficType: ALL
+      MaxAggregationInterval: 60
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref FlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt FlowLogsRole.Arn
+      Tags:
+        - Key: Name
+          Value: depi-flowlog-cloudwatch
+
+  # ================= 3. CLOUDWATCH METRIC FILTER & SECURITY ALARM =================
+  RejectedTrafficFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      FilterName: depi-soc-rejected-traffic-filter
+      LogGroupName: !Ref FlowLogGroup
+      FilterPattern: '[version, account, eni, source, destination, srcport, destport, protocol, packets, bytes, windowstart, windowend, action="REJECT", flowlogstatus]'
+      MetricTransformations:
+        - MetricNamespace: DEPI/NetworkSecurity
+          MetricName: RejectedPacketsCount
+          MetricValue: "1"
+
+  RejectedTrafficAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: RejectedTrafficFilter
+    Properties:
+      AlarmName: depi-soc-rejected-traffic-alarm
+      AlarmDescription: Triggers when VPC Flow Logs detect REJECT events from blocked lateral movement or IR quarantine
+      Namespace: DEPI/NetworkSecurity
+      MetricName: RejectedPacketsCount
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  # ================= 4. VPC TRAFFIC MIRRORING (NITRO VXLAN 4789) =================
+  MirrorTarget:
+    Type: AWS::EC2::TrafficMirrorTarget
+    Properties:
+      NetworkInterfaceId: !Ref SensorEniId
+      Description: DEPI SecOps Sensor ENI Target
+      Tags:
+        - Key: Name
+          Value: depi-mirror-target-sensor
+
+  MirrorFilter:
+    Type: AWS::EC2::TrafficMirrorFilter
+    Properties:
+      Description: DEPI Mirror Filter for App HTTP and RDS MySQL Inspection
+      Tags:
+        - Key: Name
+          Value: depi-mirror-filter-app
+
+  MirrorRuleHttpIn:
+    Type: AWS::EC2::TrafficMirrorFilterRule
+    Properties:
+      TrafficMirrorFilterId: !Ref MirrorFilter
+      RuleNumber: 100
+      RuleAction: accept
+      TrafficDirection: ingress
+      Protocol: 6
+      SourceCidrBlock: 0.0.0.0/0
+      DestinationCidrBlock: 0.0.0.0/0
+      DestinationPortRange:
+        FromPort: 80
+        ToPort: 80
+      Description: Mirror inbound HTTP 80 to App EC2
+
+  MirrorRuleMysqlOut:
+    Type: AWS::EC2::TrafficMirrorFilterRule
+    Properties:
+      TrafficMirrorFilterId: !Ref MirrorFilter
+      RuleNumber: 110
+      RuleAction: accept
+      TrafficDirection: egress
+      Protocol: 6
+      SourceCidrBlock: 0.0.0.0/0
+      DestinationCidrBlock: 0.0.0.0/0
+      DestinationPortRange:
+        FromPort: 3306
+        ToPort: 3306
+      Description: Mirror outbound MySQL 3306 to RDS
+
+  MirrorSession:
+    Type: AWS::EC2::TrafficMirrorSession
+    Properties:
+      Description: DEPI App AZ-A to SecOps Sensor Mirror Session
+      NetworkInterfaceId: !Ref AppEniId
+      TrafficMirrorTargetId: !Ref MirrorTarget
+      TrafficMirrorFilterId: !Ref MirrorFilter
+      SessionNumber: 1
+      VirtualNetworkId: 100
+      Tags:
+        - Key: Name
+          Value: depi-mirror-session-app-az-a
+
+Outputs:
+  SocLogsBucketName:
+    Value: !Ref SocLogsBucket
+  FlowLogGroupName:
+    Value: !Ref FlowLogGroup
+  FlowLogS3Id:
+    Value: !Ref VpcFlowLogS3
+  FlowLogCwId:
+    Value: !Ref VpcFlowLogCw
+  CwAlarmName:
+    Value: !Ref RejectedTrafficAlarm
+  MirrorTargetId:
+    Value: !Ref MirrorTarget
+  MirrorFilterId:
+    Value: !Ref MirrorFilter
+  MirrorSessionId:
+    Value: !Ref MirrorSession

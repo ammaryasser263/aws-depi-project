@@ -1,0 +1,699 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DEPI Enterprise Cloud Security - Stack 1 (M1 & M2): Multi-AZ VPC, 8 Subnets, 4 RTBs, 3 NACLs, 7 Chained SGs, NAT GW, PrivateLink, Origin-Locked ALB, Private SSM EC2s, Multi-AZ Encrypted RDS'
+
+Parameters:
+  OriginVerifySecret:
+    Type: String
+    NoEcho: true
+    Default: REPLACE_WITH_SECRET_HEADER_TOKEN
+    Description: Shared secret header injected by CloudFront and verified by ALB Listener Rule
+  DbMasterUsername:
+    Type: String
+    Default: depiadmin
+  DbMasterPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+    Description: Master password for Private Multi-AZ RDS MySQL 8.0
+  CloudFrontPrefixListId:
+    Type: String
+    Default: pl-3b927c52
+    Description: AWS Managed Prefix List ID for CloudFront origin-facing IPs (us-east-1)
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  # ================= 1. MULTI-AZ VPC & INTERNET GATEWAY (M1) =================
+  CoreVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: depi-vpc-secure-prod }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: depi-igw-prod }]
+
+  VpcGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref CoreVpc
+      InternetGatewayId: !Ref InternetGateway
+
+  # ================= 2. 8 TIERED SUBNETS ACROSS US-EAST-1A & US-EAST-1B =================
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1a
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: depi-sub-public-az-a }]
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1b
+      CidrBlock: 10.0.2.0/24
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: depi-sub-public-az-b }]
+
+  PrivateAppSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1a
+      CidrBlock: 10.0.11.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: depi-sub-private-app-az-a }]
+
+  PrivateAppSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1b
+      CidrBlock: 10.0.12.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: depi-sub-private-app-az-b }]
+
+  PrivateDbSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1a
+      CidrBlock: 10.0.21.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: depi-sub-private-db-az-a }]
+
+  PrivateDbSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1b
+      CidrBlock: 10.0.22.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: depi-sub-private-db-az-b }]
+
+  PrivateEndpointsSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1a
+      CidrBlock: 10.0.31.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: depi-sub-private-vpce-az-a }]
+
+  PrivateEndpointsSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CoreVpc
+      AvailabilityZone: us-east-1b
+      CidrBlock: 10.0.32.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: depi-sub-private-vpce-az-b }]
+
+  # ================= 3. NAT GATEWAY & 4 ROUTE TABLES =================
+  NatEip:
+    Type: AWS::EC2::EIP
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags: [{ Key: Name, Value: depi-nat-eip-az-a }]
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      Tags: [{ Key: Name, Value: depi-nat-gw-az-a }]
+
+  PublicRTB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-rtb-public }]
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRTB
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubARtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRTB }
+
+  PublicSubBRtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRTB }
+
+  PrivateAppRTB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-rtb-private-app }]
+
+  PrivateAppNatRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateAppRTB
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  PrivateAppSubARtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateAppSubnetA, RouteTableId: !Ref PrivateAppRTB }
+
+  PrivateAppSubBRtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateAppSubnetB, RouteTableId: !Ref PrivateAppRTB }
+
+  PrivateDbIsolatedRTB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-rtb-private-db-isolated }]
+
+  PrivateDbSubARtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateDbSubnetA, RouteTableId: !Ref PrivateDbIsolatedRTB }
+
+  PrivateDbSubBRtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateDbSubnetB, RouteTableId: !Ref PrivateDbIsolatedRTB }
+
+  PrivateEndpointsRTB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-rtb-private-vpce }]
+
+  PrivateVpceSubARtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateEndpointsSubnetA, RouteTableId: !Ref PrivateEndpointsRTB }
+
+  PrivateVpceSubBRtbAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateEndpointsSubnetB, RouteTableId: !Ref PrivateEndpointsRTB }
+
+  # ================= 4. PRIVATELINK VPC ENDPOINTS (S3 GATEWAY + KMS INTERFACE) =================
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref CoreVpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref PrivateAppRTB]
+
+  KmsInterfaceEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref CoreVpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.kms
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds: [!Ref PrivateEndpointsSubnetA, !Ref PrivateEndpointsSubnetB]
+      SecurityGroupIds: [!Ref SgVpceInterface]
+
+  # ================= 5. 7 CHAINED ZERO-TRUST SECURITY GROUPS (M2 & M6) =================
+  SgAlbPublic:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-alb-public
+      GroupDescription: Origin-locked ALB SG allowing inbound strictly from CloudFront Prefix List
+      VpcId: !Ref CoreVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: Allow HTTP 80 strictly from CloudFront origin-facing IPs
+      Tags: [{ Key: Name, Value: depi-sg-alb-public }]
+
+  SgClientVpn:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-client-vpn
+      GroupDescription: AWS Client VPN Endpoint Security Group
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-sg-client-vpn }]
+
+  SgMirrorAppliance:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-mirror-appliance
+      GroupDescription: SecOps Traffic Mirroring Sensor SG (UDP 4789 VXLAN, blocked from RDS)
+      VpcId: !Ref CoreVpc
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: Outbound HTTPS for AWS SSM Agent & OS packages
+      Tags: [{ Key: Name, Value: depi-sg-mirror-appliance }]
+
+  SgAppPrivate:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-app-private
+      GroupDescription: Chained Private App Tier SG (ALB -> App -> RDS + VXLAN Mirroring)
+      VpcId: !Ref CoreVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !Ref SgAlbPublic
+          Description: HTTP 80 strictly from Public ALB SG
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !Ref SgClientVpn
+          Description: HTTP 80 from Mutual-TLS Client VPN
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 10.1.0.0/16
+          Description: HTTP 80 from Partner Peer VPC
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 192.168.0.0/16
+          Description: HTTP 80 from On-Premises HQ via TGW/VPN
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: Outbound HTTPS for SSM, S3, KMS
+      Tags: [{ Key: Name, Value: depi-sg-app-private }]
+
+  SgDbRds:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-db-rds
+      GroupDescription: Isolated Multi-AZ RDS SG (MySQL 3306 from App SG ONLY, zero 0.0.0.0/0 egress)
+      VpcId: !Ref CoreVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref SgAppPrivate
+          Description: MySQL 3306 strictly from Private App SG
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          CidrIp: 10.0.21.0/24
+          Description: Intra-DB tier replication only (no internet egress)
+      Tags: [{ Key: Name, Value: depi-sg-db-rds }]
+
+  SgVpceInterface:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-vpce-interface
+      GroupDescription: PrivateLink Interface Endpoint SG (HTTPS 443 from VPC CIDR)
+      VpcId: !Ref CoreVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 10.0.0.0/16
+      Tags: [{ Key: Name, Value: depi-sg-vpce-interface }]
+
+  SgIrQuarantine:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: depi-sg-ir-quarantine
+      GroupDescription: Incident Response Containment SG - 0 Inbound and 0 Outbound rules
+      VpcId: !Ref CoreVpc
+      SecurityGroupEgress:
+        - IpProtocol: '-1'
+          CidrIp: 127.0.0.1/32
+          Description: Placeholder removed post-deploy or zero-egress isolation policy
+      Tags: [{ Key: Name, Value: depi-sg-ir-quarantine }]
+
+  # Explicit Chained Egress/Ingress Rules
+  AlbToAppEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref SgAlbPublic
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+      DestinationSecurityGroupId: !Ref SgAppPrivate
+
+  AppToRdsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref SgAppPrivate
+      IpProtocol: tcp
+      FromPort: 3306
+      ToPort: 3306
+      DestinationSecurityGroupId: !Ref SgDbRds
+
+  AppToSensorVxlanEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref SgAppPrivate
+      IpProtocol: udp
+      FromPort: 4789
+      ToPort: 4789
+      DestinationSecurityGroupId: !Ref SgMirrorAppliance
+
+  SensorVxlanIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref SgMirrorAppliance
+      IpProtocol: udp
+      FromPort: 4789
+      ToPort: 4789
+      SourceSecurityGroupId: !Ref SgAppPrivate
+
+  # ================= 6. 3 STATELESS NETWORK ACLs (M2) =================
+  NaclPublic:
+    Type: AWS::EC2::NetworkAcl
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-nacl-public-tier }]
+
+  NaclPubDenySsh:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclPublic, RuleNumber: 90, Protocol: 6, RuleAction: deny, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 22, To: 22 } }
+
+  NaclPubDenyRdp:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclPublic, RuleNumber: 95, Protocol: 6, RuleAction: deny, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 3389, To: 3389 } }
+
+  NaclPubAllowHttp:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclPublic, RuleNumber: 100, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 80, To: 80 } }
+
+  NaclPubAllowHttps:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclPublic, RuleNumber: 110, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 443, To: 443 } }
+
+  NaclPubAllowEphIn:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclPublic, RuleNumber: 120, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 1024, To: 65535 } }
+
+  NaclPubAllowAllOut:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclPublic, RuleNumber: 100, Protocol: -1, RuleAction: allow, Egress: true, CidrBlock: 0.0.0.0/0 }
+
+  NaclPubAssocA:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties: { SubnetId: !Ref PublicSubnetA, NetworkAclId: !Ref NaclPublic }
+
+  NaclPubAssocB:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties: { SubnetId: !Ref PublicSubnetB, NetworkAclId: !Ref NaclPublic }
+
+  NaclApp:
+    Type: AWS::EC2::NetworkAcl
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-nacl-app-tier }]
+
+  NaclAppAllowHttpIn:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclApp, RuleNumber: 100, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 80, To: 80 } }
+
+  NaclAppAllowEphIn:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclApp, RuleNumber: 120, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 0.0.0.0/0, PortRange: { From: 1024, To: 65535 } }
+
+  NaclAppAllowVxlanIn:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclApp, RuleNumber: 130, Protocol: 17, RuleAction: allow, Egress: false, CidrBlock: 10.0.0.0/16, PortRange: { From: 4789, To: 4789 } }
+
+  NaclAppAllowVxlanOut:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclApp, RuleNumber: 130, Protocol: 17, RuleAction: allow, Egress: true, CidrBlock: 10.0.0.0/16, PortRange: { From: 4789, To: 4789 } }
+
+  NaclAppAllowAllOut:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclApp, RuleNumber: 200, Protocol: 6, RuleAction: allow, Egress: true, CidrBlock: 0.0.0.0/0, PortRange: { From: 1, To: 65535 } }
+
+  NaclAppAssocA:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties: { SubnetId: !Ref PrivateAppSubnetA, NetworkAclId: !Ref NaclApp }
+
+  NaclAppAssocB:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties: { SubnetId: !Ref PrivateAppSubnetB, NetworkAclId: !Ref NaclApp }
+
+  NaclDb:
+    Type: AWS::EC2::NetworkAcl
+    Properties:
+      VpcId: !Ref CoreVpc
+      Tags: [{ Key: Name, Value: depi-nacl-db-tier }]
+
+  NaclDbAllowMysqlA:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclDb, RuleNumber: 100, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 10.0.11.0/24, PortRange: { From: 3306, To: 3306 } }
+
+  NaclDbAllowMysqlB:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclDb, RuleNumber: 110, Protocol: 6, RuleAction: allow, Egress: false, CidrBlock: 10.0.12.0/24, PortRange: { From: 3306, To: 3306 } }
+
+  NaclDbAllowEphOutA:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclDb, RuleNumber: 100, Protocol: 6, RuleAction: allow, Egress: true, CidrBlock: 10.0.11.0/24, PortRange: { From: 1024, To: 65535 } }
+
+  NaclDbAllowEphOutB:
+    Type: AWS::EC2::NetworkAclEntry
+    Properties: { NetworkAclId: !Ref NaclDb, RuleNumber: 110, Protocol: 6, RuleAction: allow, Egress: true, CidrBlock: 10.0.12.0/24, PortRange: { From: 1024, To: 65535 } }
+
+  NaclDbAssocA:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties: { SubnetId: !Ref PrivateDbSubnetA, NetworkAclId: !Ref NaclDb }
+
+  NaclDbAssocB:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties: { SubnetId: !Ref PrivateDbSubnetB, NetworkAclId: !Ref NaclDb }
+
+  # ================= 7. ZERO-SSH IAM SSM ROLE =================
+  Ec2SsmRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: depi-ent-ec2-ssm-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+
+  Ec2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref Ec2SsmRole]
+
+  # ================= 8. MULTI-AZ ENCRYPTED PRIVATE RDS MYSQL 8.0 =================
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Isolated Private Multi-AZ DB Subnet Group
+      SubnetIds: [!Ref PrivateDbSubnetA, !Ref PrivateDbSubnetB]
+
+  RdsMysql:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: depi-ent-rds-mysql
+      Engine: mysql
+      EngineVersion: '8.0'
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: '20'
+      StorageEncrypted: true
+      MultiAZ: true
+      PubliclyAccessible: false
+      MasterUsername: !Ref DbMasterUsername
+      MasterUserPassword: !Ref DbMasterPassword
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref SgDbRds]
+      BackupRetentionPeriod: 0
+      DeletionProtection: false
+
+  # ================= 9. PRIVATE EC2 COMPUTE FLEET (ZERO SSH KEYS) =================
+  AppEc2A:
+    Type: AWS::EC2::Instance
+    DependsOn: [NatGateway, RdsMysql]
+    Properties:
+      InstanceType: t3.micro
+      ImageId: !Ref LatestAmiId
+      SubnetId: !Ref PrivateAppSubnetA
+      SecurityGroupIds: [!Ref SgAppPrivate]
+      IamInstanceProfile: !Ref Ec2InstanceProfile
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 8, VolumeType: gp3, Encrypted: true }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf install -y python3 nmap-ncat
+          cat << 'PY' > /opt/portal.py
+          import http.server, socket, json, time, urllib.request, datetime
+          RDS = "${RdsMysql.Endpoint.Address}"
+          def imds(path):
+            req = urllib.request.Request("http://169.254.169.254/latest/api/token", method="PUT", headers={"X-aws-ec2-metadata-token-ttl-seconds":"21600"})
+            tok = urllib.request.urlopen(req, timeout=2).read().decode()
+            return urllib.request.urlopen(urllib.request.Request("http://169.254.169.254/latest/meta-data/"+path, headers={"X-aws-ec2-metadata-token":tok}), timeout=2).read().decode()
+          IID, AZ, IP = imds("instance-id"), imds("placement/availability-zone"), imds("local-ipv4")
+          class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+              if self.path == "/health":
+                self.send_response(200); self.end_headers(); self.wfile.write(b"OK"); return
+              t0 = time.time(); ok = False
+              try:
+                with socket.create_connection((RDS, 3306), timeout=2): ok = True
+              except Exception: pass
+              ms = round((time.time()-t0)*1000, 2)
+              if self.path.startswith("/api/status"):
+                self.send_response(200); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(json.dumps({"instance_id":IID,"az":AZ,"private_ip":IP,"rds_host":RDS,"rds_connected":ok,"rds_latency_ms":ms,"timestamp":datetime.datetime.utcnow().isoformat()+"Z"}).encode()); return
+              self.send_response(200); self.send_header("Content-Type","text/html"); self.end_headers()
+              self.wfile.write(f"<h1>DEPI AWS Security Portal</h1><p>Instance: {IID} ({AZ}) | RDS: {ok} ({ms} ms)</p>".encode())
+          http.server.HTTPServer(("0.0.0.0", 80), H).serve_forever()
+          PY
+          nohup python3 /opt/portal.py >/var/log/portal.log 2>&1 &
+      Tags: [{ Key: Name, Value: depi-ec2-app-az-a }]
+
+  AppEc2B:
+    Type: AWS::EC2::Instance
+    DependsOn: [NatGateway, RdsMysql]
+    Properties:
+      InstanceType: t3.micro
+      ImageId: !Ref LatestAmiId
+      SubnetId: !Ref PrivateAppSubnetB
+      SecurityGroupIds: [!Ref SgAppPrivate]
+      IamInstanceProfile: !Ref Ec2InstanceProfile
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 8, VolumeType: gp3, Encrypted: true }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf install -y python3 nmap-ncat
+          cat << 'PY' > /opt/portal.py
+          import http.server, socket, json, time, urllib.request, datetime
+          RDS = "${RdsMysql.Endpoint.Address}"
+          def imds(path):
+            req = urllib.request.Request("http://169.254.169.254/latest/api/token", method="PUT", headers={"X-aws-ec2-metadata-token-ttl-seconds":"21600"})
+            tok = urllib.request.urlopen(req, timeout=2).read().decode()
+            return urllib.request.urlopen(urllib.request.Request("http://169.254.169.254/latest/meta-data/"+path, headers={"X-aws-ec2-metadata-token":tok}), timeout=2).read().decode()
+          IID, AZ, IP = imds("instance-id"), imds("placement/availability-zone"), imds("local-ipv4")
+          class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+              if self.path == "/health":
+                self.send_response(200); self.end_headers(); self.wfile.write(b"OK"); return
+              t0 = time.time(); ok = False
+              try:
+                with socket.create_connection((RDS, 3306), timeout=2): ok = True
+              except Exception: pass
+              ms = round((time.time()-t0)*1000, 2)
+              if self.path.startswith("/api/status"):
+                self.send_response(200); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(json.dumps({"instance_id":IID,"az":AZ,"private_ip":IP,"rds_host":RDS,"rds_connected":ok,"rds_latency_ms":ms,"timestamp":datetime.datetime.utcnow().isoformat()+"Z"}).encode()); return
+              self.send_response(200); self.send_header("Content-Type","text/html"); self.end_headers()
+              self.wfile.write(f"<h1>DEPI AWS Security Portal</h1><p>Instance: {IID} ({AZ}) | RDS: {ok} ({ms} ms)</p>".encode())
+          http.server.HTTPServer(("0.0.0.0", 80), H).serve_forever()
+          PY
+          nohup python3 /opt/portal.py >/var/log/portal.log 2>&1 &
+      Tags: [{ Key: Name, Value: depi-ec2-app-az-b }]
+
+  SensorEc2:
+    Type: AWS::EC2::Instance
+    DependsOn: NatGateway
+    Properties:
+      InstanceType: t3.micro
+      ImageId: !Ref LatestAmiId
+      SubnetId: !Ref PrivateAppSubnetB
+      SecurityGroupIds: [!Ref SgMirrorAppliance]
+      IamInstanceProfile: !Ref Ec2InstanceProfile
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          dnf install -y tcpdump nmap-ncat
+      Tags: [{ Key: Name, Value: depi-ec2-secops-sensor }]
+
+  # ================= 10. ORIGIN-LOCKED MULTI-AZ ALB =================
+  PublicAlb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: depi-alb-public-prod
+      Scheme: internet-facing
+      Type: application
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref SgAlbPublic]
+
+  AppTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: depi-tg-app-private
+      VpcId: !Ref CoreVpc
+      Protocol: HTTP
+      Port: 80
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Targets:
+        - Id: !Ref AppEc2A
+        - Id: !Ref AppEc2B
+
+  AlbHttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref PublicAlb
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig:
+            StatusCode: '403'
+            ContentType: text/plain
+            MessageBody: Direct ALB access denied. Route traffic via CloudFront.
+
+  AlbOriginVerifyRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref AlbHttpListener
+      Priority: 1
+      Conditions:
+        - Field: http-header
+          HttpHeaderConfig:
+            HttpHeaderName: X-Origin-Verify
+            Values: [!Ref OriginVerifySecret]
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref AppTargetGroup
+
+Outputs:
+  VpcId: { Value: !Ref CoreVpc }
+  PublicSubnetA: { Value: !Ref PublicSubnetA }
+  PublicSubnetB: { Value: !Ref PublicSubnetB }
+  PrivateAppSubnetA: { Value: !Ref PrivateAppSubnetA }
+  PrivateAppSubnetB: { Value: !Ref PrivateAppSubnetB }
+  PrivateAppRTB: { Value: !Ref PrivateAppRTB }
+  SgAlbPublic: { Value: !Ref SgAlbPublic }
+  SgAppPrivate: { Value: !Ref SgAppPrivate }
+  SgDbRds: { Value: !Ref SgDbRds }
+  SgVpceInterface: { Value: !Ref SgVpceInterface }
+  SgClientVpn: { Value: !Ref SgClientVpn }
+  SgMirrorAppliance: { Value: !Ref SgMirrorAppliance }
+  SgIrQuarantine: { Value: !Ref SgIrQuarantine }
+  AlbDnsName: { Value: !GetAtt PublicAlb.DNSName }
+  RdsEndpoint: { Value: !GetAtt RdsMysql.Endpoint.Address }
+  AppEc2AId: { Value: !Ref AppEc2A }
+  AppEc2BId: { Value: !Ref AppEc2B }
+  SensorEc2Id: { Value: !Ref SensorEc2 }
