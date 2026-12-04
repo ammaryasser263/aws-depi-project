@@ -1,0 +1,3189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AWS Enterprise Security &amp; SOC Architecture — 3D Command Center | Ammar Yaser</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg-void: #040814;
+      --glass-bg: rgba(8, 15, 32, 0.78);
+      --glass-strong: rgba(7, 13, 27, 0.92);
+      --glass-border: rgba(56, 189, 248, 0.22);
+      --glass-border-hover: rgba(0, 240, 255, 0.52);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+
+      --cyan: #00f0ff;
+      --emerald: #22c55e;
+      --crimson: #ef4444;
+      --amber: #f59e0b;
+      --violet: #a855f7;
+      --blue: #3b82f6;
+
+      --aws-compute: #ED7100;
+      --aws-network: #8C4FFF;
+      --aws-db: #3B48CC;
+      --aws-storage: #3F8624;
+      --aws-security: #DD344C;
+      --aws-cw: #E7157B;
+
+      --hud-top-offset: 118px;
+      --hud-bottom-offset: 112px;
+
+      --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    .mono { font-family: var(--font-mono); }
+
+    /* Fullscreen 3D Canvas Container */
+    #webgl-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      cursor: grab;
+    }
+    #webgl-container:active { cursor: grabbing; }
+
+    #webgl-fallback {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      background: radial-gradient(circle at center, #0c1631 0%, #040814 70%);
+    }
+
+    /* Glassmorphism Base */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    /* =========================================================================
+       TOP FLOATING HEADER
+       ========================================================================= */
+    #hud-top {
+      position: fixed;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      padding: 8px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    .hud-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand-title {
+      font-size: clamp(0.95rem, 1.35vw, 1.18rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      text-shadow: 0 0 18px rgba(0, 240, 255, 0.32);
+    }
+
+    .arch-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #bae6fd;
+      background: rgba(14, 165, 233, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulseAnim 1.8s infinite ease-in-out;
+    }
+
+    @keyframes pulseAnim {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.3); }
+    }
+
+    .top-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11.2px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      text-decoration: none;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+    .hud-btn:hover {
+      color: #ffffff;
+      border-color: var(--cyan);
+      background: rgba(0, 240, 255, 0.12);
+      transform: translateY(-1px);
+    }
+    .hud-btn.accent-purple {
+      border-color: rgba(168, 85, 247, 0.45);
+      background: rgba(168, 85, 247, 0.14);
+      color: #e9d5ff;
+    }
+    .hud-btn.accent-red {
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.14);
+      color: #fecaca;
+    }
+    .hud-btn.accent-emerald {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.14);
+      color: #bbf7d0;
+    }
+    .hud-btn.accent-cyan {
+      border-color: rgba(0, 240, 255, 0.5);
+      background: rgba(0, 240, 255, 0.14);
+      color: #cffafe;
+    }
+
+    .kpi-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 5px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    .kpi-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .kpi-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 10.8px;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .kpi-pill strong { color: #ffffff; }
+    .kpi-pill.alert-pill {
+      border-color: rgba(239, 68, 68, 0.4);
+      background: rgba(127, 29, 29, 0.25);
+      color: #fecaca;
+    }
+
+    .kbd-hint {
+      font-size: 10.2px;
+      color: var(--text-dim);
+    }
+
+    /* =========================================================================
+       LEFT FLOATING COLUMN (CAMERA PRESETS + AWS TAXONOMY — ZERO OVERLAP)
+       ========================================================================= */
+    #hud-left {
+      position: fixed;
+      left: 12px;
+      top: var(--hud-top-offset);
+      bottom: var(--hud-bottom-offset);
+      z-index: 18;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    #hud-camera {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: auto;
+      width: 158px;
+    }
+
+    .cam-btn {
+      padding: 5px 9px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 600;
+      text-align: left;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .cam-btn:hover { color: #fff; border-color: rgba(0, 240, 255, 0.4); }
+    .cam-btn.active {
+      color: #00f0ff;
+      background: rgba(0, 240, 255, 0.14);
+      border-color: rgba(0, 240, 255, 0.5);
+    }
+
+    #hud-legend {
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: auto;
+      width: 158px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.4px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .legend-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      box-shadow: 0 0 8px currentColor;
+    }
+    @media (max-height: 640px) {
+      #hud-legend { display: none; }
+    }
+
+    /* =========================================================================
+       RIGHT FLOATING COLUMN (3D NODE INSPECTOR + WEBSOCKET SOC TERMINAL)
+       ========================================================================= */
+    #hud-right {
+      position: fixed;
+      top: var(--hud-top-offset);
+      right: 12px;
+      bottom: var(--hud-bottom-offset);
+      width: 306px;
+      z-index: 18;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    .hud-card {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 0;
+    }
+    .hud-card.collapsed {
+      flex: 0 0 auto !important;
+      min-height: 0 !important;
+    }
+    .hud-card.collapsed .hud-card-body { display: none !important; }
+
+    .hud-card-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 11px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+      background: rgba(4, 9, 20, 0.65);
+    }
+    .hud-card.collapsed .hud-card-hdr { border-bottom: none; }
+
+    .hdr-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-btn {
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(30, 41, 59, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mini-btn:hover { color: #fff; border-color: var(--cyan); }
+    .mini-btn.active {
+      color: #00f0ff;
+      background: rgba(0, 240, 255, 0.16);
+      border-color: rgba(0, 240, 255, 0.5);
+    }
+
+    #inspector-card { flex: 0 1 auto; max-height: 50%; }
+    #inspector-body {
+      padding: 10px 11px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      user-select: text;
+    }
+
+    .insp-field {
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(4, 9, 20, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .insp-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 2px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .insp-val {
+      font-size: 11px;
+      color: #e2e8f0;
+      line-height: 1.42;
+      word-break: break-word;
+    }
+
+    /* WebSocket SOC Terminal */
+    #ws-card { flex: 1 1 auto; min-height: 120px; }
+    .ws-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 6px 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(4, 9, 20, 0.5);
+    }
+    .ws-pill {
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      cursor: pointer;
+    }
+    .ws-pill.active {
+      color: #040814;
+      background: var(--cyan);
+      border-color: var(--cyan);
+    }
+    #ws-stream {
+      flex: 1;
+      padding: 7px 10px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 10.4px;
+      line-height: 1.48;
+      background: rgba(2, 6, 16, 0.84);
+      user-select: text;
+    }
+    .ws-line {
+      margin-bottom: 4px;
+      border-left: 2px solid transparent;
+      padding-left: 6px;
+      word-break: break-word;
+    }
+    .ws-WAF   { border-left-color: var(--aws-security); }
+    .ws-FLOW  { border-left-color: var(--emerald); }
+    .ws-VXLAN { border-left-color: var(--violet); }
+    .ws-IR    { border-left-color: var(--crimson); background: rgba(239, 68, 68, 0.08); }
+    .ws-HYBRID{ border-left-color: var(--amber); }
+    .ws-SYS   { border-left-color: var(--cyan); }
+
+    /* =========================================================================
+       BOTTOM FLOATING SCENARIO & LIVE PROBE DOCK
+       ========================================================================= */
+    #hud-bottom {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 10px;
+      z-index: 20;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    .dock-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .scenario-list {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .sc-btn {
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .sc-btn:hover { color: #fff; border-color: rgba(0, 240, 255, 0.45); }
+    .sc-btn.active {
+      color: #ffffff;
+      background: rgba(0, 240, 255, 0.18);
+      border-color: var(--cyan);
+      box-shadow: 0 0 14px rgba(0, 240, 255, 0.22);
+    }
+    .sc-btn.active-red {
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.22);
+      border-color: var(--crimson);
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.3);
+    }
+    .sc-btn.active-emerald {
+      color: #bbf7d0;
+      background: rgba(34, 197, 94, 0.2);
+      border-color: var(--emerald);
+      box-shadow: 0 0 14px rgba(34, 197, 94, 0.25);
+    }
+    .sc-btn.active-violet {
+      color: #f3e8ff;
+      background: rgba(168, 85, 247, 0.22);
+      border-color: var(--violet);
+      box-shadow: 0 0 14px rgba(168, 85, 247, 0.28);
+    }
+    .sc-btn.active-amber {
+      color: #fef3c7;
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--amber);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
+    }
+
+    .probe-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .probe-btn {
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 10.6px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: #fecaca;
+      background: rgba(127, 29, 29, 0.42);
+      border: 1px solid rgba(239, 68, 68, 0.48);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .probe-btn:hover {
+      background: rgba(239, 68, 68, 0.35);
+      border-color: #f87171;
+      transform: translateY(-1px);
+    }
+    .probe-btn.amber {
+      color: #fde68a;
+      background: rgba(120, 53, 15, 0.45);
+      border-color: rgba(245, 158, 11, 0.52);
+    }
+    .probe-btn.amber:hover { background: rgba(245, 158, 11, 0.3); }
+
+    #mttr-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 10.8px;
+      font-weight: 700;
+      color: #fecaca;
+      background: rgba(153, 27, 27, 0.5);
+      border: 1px solid rgba(239, 68, 68, 0.7);
+      animation: pulseAnim 1.4s infinite;
+    }
+
+    /* Hidden HUD Mode */
+    body.hud-hidden #hud-left,
+    body.hud-hidden #hud-right,
+    body.hud-hidden #hud-bottom {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(16px);
+    }
+
+    /* =========================================================================
+       SLIDE-OVER COMMAND MODALS
+       ========================================================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 18, 0.78);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-shell {
+      width: min(1160px, 96vw);
+      max-height: 88vh;
+      background: var(--glass-strong);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 16px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: text;
+    }
+
+    .modal-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(4, 9, 22, 0.85);
+    }
+
+    .modal-body {
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    .panel-box {
+      background: rgba(12, 21, 40, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.8px;
+    }
+    .data-table th {
+      text-align: left;
+      padding: 8px 10px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      background: rgba(4, 9, 20, 0.88);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      cursor: pointer;
+    }
+    .data-table th:hover { color: var(--cyan); }
+    .data-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      color: #e2e8f0;
+      vertical-align: middle;
+    }
+    .data-table tr:hover td { background: rgba(56, 189, 248, 0.06); }
+
+    .code-box {
+      background: #030712;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 11.4px;
+      line-height: 1.55;
+      color: #bae6fd;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+
+    .vxlan-outer-hl .hl-outer {
+      background: rgba(168, 85, 247, 0.28);
+      color: #f3e8ff;
+      border-radius: 4px;
+      padding: 1px 4px;
+    }
+    .vxlan-inner-hl .hl-inner {
+      background: rgba(0, 240, 255, 0.22);
+      color: #cffafe;
+      border-radius: 4px;
+      padding: 1px 4px;
+    }
+
+    .badge-chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+    }
+
+    .progress-bar-bg {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9);
+      overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 0.25s ease;
+    }
+
+    /* Toast Notifications */
+    #toast-wrap {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 999;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .toast {
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 11.8px;
+      font-weight: 600;
+      color: #f8fafc;
+      background: rgba(8, 16, 36, 0.95);
+      border: 1px solid rgba(0, 240, 255, 0.55);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(4, 8, 20, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 6px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(0, 240, 255, 0.55); }
+
+    @media (max-width: 1240px) {
+      #hud-right { width: 278px; }
+    }
+    @media (max-width: 820px) {
+      #hud-left, #hud-right { display: none; }
+      #hud-top { padding: 8px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-wrap" aria-live="polite"></div>
+  <div id="webgl-container" aria-label="Interactive 3D AWS Security Topology"></div>
+
+  <div id="webgl-fallback">
+    <div class="glass" style="max-width:460px; padding:24px;">
+      <h2 style="margin-bottom:8px; color:var(--cyan);">3D WebGL Engine Unavailable</h2>
+      <p style="font-size:13px; color:var(--text-muted); line-height:1.6;">
+        Three.js or hardware WebGL could not initialize in this browser context. You can still inspect the Athena SQL Lab, INC-2026-001 Playbook, and 38-ID AWS Inventory using the top toolbar buttons.
+      </p>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       TOP FLOATING HEADER
+       ========================================================================= -->
+  <header id="hud-top" class="glass">
+    <div class="hud-top-row">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:9px;">
+        <h1 class="brand-title">AWS Enterprise Security &amp; <span style="color:var(--cyan);">SOC Architecture</span></h1>
+        <span class="arch-badge">
+          <span class="pulse-dot"></span>
+          Cloud Security Architect: Ammar Yaser • us-east-1 • CloudFormation IaC • Live Telemetry Verified
+        </span>
+      </div>
+
+      <div class="top-actions">
+        <a class="hud-btn" href="https://github.com/ammaryasser263/aws-enterprise-security-architecture" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="hud-btn" href="https://www.linkedin.com/in/ammaryaserabualsoud" target="_blank" rel="noopener">LinkedIn</a>
+        <a class="hud-btn" href="https://www.tryhackme.com/p/ammaryaser263" target="_blank" rel="noopener">TryHackMe</a>
+        <button type="button" class="hud-btn accent-purple" onclick="openModal('modal-athena')">Athena SQL &amp; VXLAN Lab</button>
+        <button type="button" class="hud-btn accent-red" onclick="openModal('modal-ir')">IR Playbook INC-2026-001</button>
+        <button type="button" class="hud-btn accent-emerald" onclick="openModal('modal-inventory')">Architecture Domains &amp; 38-ID Inventory</button>
+        <button type="button" class="hud-btn" id="btn-audio" onclick="toggleAudioFx()">Audio FX: OFF</button>
+        <button type="button" class="hud-btn accent-cyan" id="btn-hud-toggle" onclick="toggleHudVisibility()">Hide HUD</button>
+      </div>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi-group mono">
+        <span class="kpi-pill"><strong>6</strong> Security Domains</span>
+        <span class="kpi-pill"><strong>38</strong> AWS Resources</span>
+        <span class="kpi-pill"><strong>25,198</strong> Flows</span>
+        <span class="kpi-pill" style="border-color:rgba(245,158,11,0.38); color:#fde68a;"><strong>3s</strong> IR Gap</span>
+        <span class="kpi-pill" style="border-color:rgba(34,197,94,0.38); color:#bbf7d0;"><strong>0 ms</strong> Failover</span>
+        <span class="kpi-pill" style="border-color:rgba(34,197,94,0.38); color:#bbf7d0;"><strong>15/15</strong> Teardown Verified</span>
+        <span class="kpi-pill alert-pill">Live Blocks: <strong id="kpi-live-blocks">0</strong></span>
+      </div>
+      <div class="kbd-hint mono">Keys 1–6: Scenarios • Space: Orbit • R: Reset View • H: HUD • Drag/Pinch: 360°</div>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       LEFT FLOATING COLUMN: CAMERA PRESETS & OFFICIAL AWS TAXONOMY
+       ========================================================================= -->
+  <div id="hud-left">
+    <aside id="hud-camera" class="glass" aria-label="3D Camera Presets">
+      <div class="mono" style="font-size:9.5px; font-weight:700; color:var(--text-dim); letter-spacing:0.08em; padding:0 4px 2px;">3D CAMERA VIEWS</div>
+      <button type="button" class="cam-btn active" data-cam="overview" onclick="flyToPreset('overview')">1. Full Architecture</button>
+      <button type="button" class="cam-btn" data-cam="edge" onclick="flyToPreset('edge')">2. Global Edge &amp; WAF</button>
+      <button type="button" class="cam-btn" data-cam="core" onclick="flyToPreset('core')">3. Multi-AZ Core VPC</button>
+      <button type="button" class="cam-btn" data-cam="hybrid" onclick="flyToPreset('hybrid')">4. Hybrid TGW / VPN</button>
+      <button type="button" class="cam-btn" data-cam="soc" onclick="flyToPreset('soc')">5. SOC &amp; Forensics</button>
+      <div style="border-top:1px solid rgba(148,163,184,0.14); margin:3px 0;"></div>
+      <button type="button" class="cam-btn" id="btn-auto-orbit" onclick="toggleAutoOrbit()">Auto-Orbit: OFF</button>
+    </aside>
+
+    <aside id="hud-legend" class="glass" aria-label="Official AWS Color Taxonomy">
+      <div class="mono" style="font-size:9.5px; font-weight:700; color:var(--text-dim); letter-spacing:0.08em; margin-bottom:2px;">AWS TAXONOMY</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#ED7100; color:#ED7100;"></span>Compute (EC2)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#8C4FFF; color:#8C4FFF;"></span>Networking &amp; Athena</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#3B48CC; color:#3B48CC;"></span>Database (RDS MySQL)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#3F8624; color:#3F8624;"></span>Storage (S3 &amp; EBS)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#DD344C; color:#DD344C;"></span>Security (WAF &amp; IR)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#E7157B; color:#E7157B;"></span>CloudWatch Alarm</div>
+    </aside>
+  </div>
+
+  <!-- =========================================================================
+       RIGHT FLOATING COLUMN: 3D NODE INSPECTOR + WEBSOCKET SOC TERMINAL
+       ========================================================================= -->
+  <div id="hud-right">
+    <section id="inspector-card" class="glass hud-card">
+      <div class="hud-card-hdr">
+        <span class="hdr-title">3D Node Inspector</span>
+        <div style="display:flex; align-items:center; gap:5px;">
+          <span id="insp-cat" class="badge-chip" style="background:rgba(140,79,255,0.2); color:#ddd6fe; border:1px solid rgba(140,79,255,0.45);">Networking</span>
+          <button type="button" class="mini-btn" onclick="focusSelectedNode()">Focus 3D</button>
+          <button type="button" class="mini-btn" onclick="toggleCollapse('inspector-card', this)">—</button>
+        </div>
+      </div>
+
+      <div id="inspector-body" class="hud-card-body">
+        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
+          <div>
+            <div id="insp-title" style="font-size:13.5px; font-weight:800; color:#fff;">Amazon CloudFront CDN</div>
+            <div id="insp-sub" style="font-size:10.8px; color:var(--text-muted); margin-top:2px;">Dual-origin Edge Distribution (Private S3 OAC + Locked ALB)</div>
+          </div>
+        </div>
+
+        <div class="insp-field">
+          <div class="insp-label">
+            <span>Verified AWS Resource ID</span>
+            <button type="button" class="mini-btn" onclick="copyInspectorId()">Copy</button>
+          </div>
+          <div id="insp-id" class="insp-val mono" style="color:var(--cyan);">E16RR6M1V2GLGW</div>
+        </div>
+
+        <div class="insp-field">
+          <div class="insp-label"><span>Network / Endpoint</span></div>
+          <div id="insp-net" class="insp-val mono">d38gpvd42cn0kx.cloudfront.net</div>
+        </div>
+
+        <div class="insp-field">
+          <div class="insp-label"><span>Security Control / Policy</span></div>
+          <div id="insp-ctrl" class="insp-val mono" style="color:#fde68a;">HSTS, CSP, X-Frame-Options: DENY, nosniff + X-Origin-Verify [REDACTED]</div>
+        </div>
+
+        <div class="insp-field">
+          <div class="insp-label"><span>Verified Live Evidence</span></div>
+          <div id="insp-ev" class="insp-val">Serves /static/* from private S3 via SigV4 OAC (200 OK Hit from cloudfront) and forwards dynamic traffic to origin-locked ALB.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ws-card" class="glass hud-card">
+      <div class="hud-card-hdr">
+        <span class="hdr-title mono" style="font-size:10px; color:var(--emerald);">
+          <span class="pulse-dot"></span>WSS://soc-stream.us-east-1
+        </span>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <button type="button" class="mini-btn" id="btn-ws-pause" onclick="toggleWsPause()">Pause</button>
+          <button type="button" class="mini-btn" onclick="clearWsStream()">Clear</button>
+          <button type="button" class="mini-btn" onclick="toggleCollapse('ws-card', this)">—</button>
+        </div>
+      </div>
+
+      <div class="hud-card-body" style="display:flex; flex-direction:column; flex:1; min-height:0;">
+        <div class="ws-filters" id="ws-filter-bar">
+          <button type="button" class="ws-pill active" onclick="setWsFilter('ALL', this)">ALL</button>
+          <button type="button" class="ws-pill" onclick="setWsFilter('WAF', this)">WAF</button>
+          <button type="button" class="ws-pill" onclick="setWsFilter('FLOW', this)">FLOW</button>
+          <button type="button" class="ws-pill" onclick="setWsFilter('VXLAN', this)">VXLAN</button>
+          <button type="button" class="ws-pill" onclick="setWsFilter('IR', this)">IR</button>
+          <button type="button" class="ws-pill" onclick="setWsFilter('HYBRID', this)">HYBRID</button>
+          <button type="button" class="ws-pill" onclick="setWsFilter('SYS', this)">SYS</button>
+        </div>
+        <div id="ws-stream"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       BOTTOM FLOATING SCENARIO & LIVE PROBE DOCK
+       ========================================================================= -->
+  <footer id="hud-bottom" class="glass">
+    <div class="dock-row">
+      <div class="scenario-list" id="scenario-list">
+        <button type="button" class="sc-btn active" data-sc="normal" onclick="setScenario('normal')">1. Normal Multi-AZ &amp; OAC</button>
+        <button type="button" class="sc-btn" data-sc="edge" onclick="setScenario('edge')">2. Edge Attacks &amp; Bypass</button>
+        <button type="button" class="sc-btn" data-sc="microseg" onclick="setScenario('microseg')">3. Micro-Segmentation (SSM)</button>
+        <button type="button" class="sc-btn" data-sc="mirror" onclick="setScenario('mirror')">4. Traffic Mirroring (VXLAN)</button>
+        <button type="button" class="sc-btn" data-sc="ir" onclick="setScenario('ir')">5. INC-2026-001 3s IR Drill</button>
+        <button type="button" class="sc-btn" data-sc="hybrid" onclick="setScenario('hybrid')">6. Hybrid TGW / VPN</button>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="mttr-pill" class="mono">⏱ MTTR GAP: <span id="mttr-clock">0.00s</span> / 3.00s</span>
+        <button type="button" class="hud-btn accent-cyan" id="btn-autotour" onclick="toggleAutoTour()">▶ Cinematic Auto-Tour</button>
+      </div>
+    </div>
+
+    <div class="dock-row" style="border-top:1px solid rgba(148,163,184,0.12); padding-top:5px;">
+      <div id="scenario-desc" style="font-size:11.2px; color:#cbd5e1; flex:1; min-width:240px;">
+        <strong style="color:var(--emerald);">1. Normal Multi-AZ &amp; OAC:</strong> Verified HTTPS packets flow Internet → Route 53 → WAFv2 → CloudFront → Private S3 (SigV4 OAC 200 Hit) &amp; CloudFront → ALB (X-Origin-Verify: [REDACTED]) → AppEc2A/B → Encrypted RDS MySQL (1.30–3.19 ms).
+      </div>
+
+      <div class="probe-group">
+        <span class="mono" style="font-size:10px; font-weight:700; color:var(--text-dim); letter-spacing:0.06em;">LIVE PROBE:</span>
+        <button type="button" class="probe-btn" onclick="fireLiveProbe('sqli')">⚡ SQLi</button>
+        <button type="button" class="probe-btn" onclick="fireLiveProbe('xss')">⚡ XSS</button>
+        <button type="button" class="probe-btn" onclick="fireLiveProbe('flood')">⚡ Flood x8</button>
+        <button type="button" class="probe-btn" onclick="fireLiveProbe('rds')">⚡ RDS Lateral</button>
+        <button type="button" class="probe-btn amber" onclick="fireLiveProbe('quarantine')">🔒 Slam Quarantine</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- =========================================================================
+       MODAL 1: ATHENA SQL & VXLAN FORENSICS LAB
+       ========================================================================= -->
+  <div id="modal-athena" class="modal-backdrop" onclick="backdropClose(event, 'modal-athena')">
+    <div class="modal-shell">
+      <div class="modal-hdr">
+        <div>
+          <div style="font-size:15px; font-weight:800; color:#fff;">Amazon Athena SQL Threat Hunting &amp; Nitro VXLAN Lab</div>
+          <div class="mono" style="font-size:11px; color:var(--text-muted);">Database: depi_soc_db • Table: vpc_flow_logs • Bucket: s3://depi-soc-logs-946656175124/flow-logs/</div>
+        </div>
+        <button type="button" class="hud-btn" onclick="closeModal('modal-athena')">✕ Close</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="grid-3">
+          <button type="button" class="panel-box" id="aq-btn-1" onclick="selectAthena(1)" style="text-align:left; cursor:pointer; border-color:var(--cyan);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="font-size:12px; color:var(--cyan);">Query 1 • Traffic Baseline</strong>
+              <span class="mono" style="font-size:10px; color:var(--emerald);">SUCCEEDED</span>
+            </div>
+            <div style="font-size:11.5px; color:var(--text-muted);">25,198 Live Flows — ACCEPT vs. REJECT Volume Summary</div>
+          </button>
+
+          <button type="button" class="panel-box" id="aq-btn-2" onclick="selectAthena(2)" style="text-align:left; cursor:pointer;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="font-size:12px; color:var(--amber);">Query 2 • Top REJECTED Flows</strong>
+              <span class="mono" style="font-size:10px; color:var(--emerald);">SUCCEEDED</span>
+            </div>
+            <div style="font-size:11.5px; color:var(--text-muted);">Quarantine Blocks, External Telnet/SSH Scanners &amp; Egress Denies</div>
+          </button>
+
+          <button type="button" class="panel-box" id="aq-btn-3" onclick="selectAthena(3)" style="text-align:left; cursor:pointer;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="font-size:12px; color:#f87171;">Query 3 • Quarantined Host Profile</strong>
+              <span class="mono" style="font-size:10px; color:var(--emerald);">SUCCEEDED</span>
+            </div>
+            <div style="font-size:11.5px; color:var(--text-muted);">Port Shift Forensics on AppEc2A (eni-095c39138e59cfba3)</div>
+          </button>
+        </div>
+
+        <div class="progress-bar-bg"><div id="athena-progress" class="progress-bar-fill"></div></div>
+
+        <div class="grid-2">
+          <div class="panel-box" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="mono" style="font-size:11px; color:var(--cyan); font-weight:700;">Athena SQL • <span id="athena-qid">879747d1-334c-4a61-8ba1-854719cca290</span></span>
+              <button type="button" class="mini-btn" onclick="copyAthenaSql()">Copy SQL</button>
+            </div>
+            <pre id="athena-sql" class="code-box" style="flex:1;"></pre>
+          </div>
+
+          <div class="panel-box" style="display:flex; flex-direction:column; justify-content:space-between;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+              <span id="athena-chart-title" style="font-size:11.5px; font-weight:700; color:#e2e8f0;">Action Distribution</span>
+              <span class="mono" style="font-size:10.5px; color:var(--emerald);">Verified Live Data</span>
+            </div>
+            <div id="athena-chart" style="display:flex; align-items:center; justify-content:center; min-height:175px;"></div>
+          </div>
+        </div>
+
+        <div class="panel-box">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+            <div id="athena-pills" style="display:flex; flex-wrap:wrap; gap:5px;"></div>
+            <input id="athena-search" type="text" oninput="renderAthenaTable()" placeholder="Search IP, ENI, Port, Category..."
+              style="padding:5px 10px; border-radius:7px; font-size:11.5px; background:#040814; border:1px solid rgba(148,163,184,0.28); color:#fff; width:240px; outline:none;" />
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead id="athena-thead"></thead>
+              <tbody id="athena-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- VXLAN Packet Capture & CloudWatch Alarm Row -->
+        <div class="grid-2">
+          <div class="panel-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+              <div>
+                <div style="font-size:13px; font-weight:800; color:#fff;">AWS Nitro Traffic Mirroring (VXLAN UDP 4789)</div>
+                <div class="mono" style="font-size:10.5px; color:var(--text-muted);">Session: tms-0eb3d11de06823091 • VNI 100 • 8 pkts / 0 dropped</div>
+              </div>
+              <div style="display:flex; gap:5px;">
+                <button type="button" class="mini-btn active" onclick="toggleVxlanLayer('outer', this)">Outer VXLAN</button>
+                <button type="button" class="mini-btn active" onclick="toggleVxlanLayer('inner', this)">Inner HTTP</button>
+              </div>
+            </div>
+            <div id="vxlan-box" class="code-box vxlan-outer-hl vxlan-inner-hl" style="max-height:220px; overflow-y:auto; font-size:10.8px;">tcpdump: listening on ens5, link-type EN10MB (Ethernet)
+22:31:37.555161 IP (proto UDP (17), length 110)
+  <span class="hl-outer">10.0.11.211.65516 &gt; 10.0.12.96.vxlan: VXLAN, flags [I] (0x08), vni 100</span>
+IP (proto TCP (6), length 60)
+  <span class="hl-inner">10.0.2.246.62846 &gt; 10.0.11.211.http: Flags [S], seq 3544323193</span>
+
+22:31:37.555629 IP (proto UDP (17), length 234)
+  <span class="hl-outer">10.0.11.211.65516 &gt; 10.0.12.96.vxlan: VXLAN, flags [I] (0x08), vni 100</span>
+IP (proto TCP (6), length 184)
+  <span class="hl-inner">10.0.2.246.62846 &gt; 10.0.11.211.http: HTTP GET /health HTTP/1.1 (ELB-HealthChecker/2.0)</span>
+
+22:31:37.655418 IP (proto UDP (17), length 234)
+  <span class="hl-outer">10.0.11.211.65511 &gt; 10.0.12.96.vxlan: VXLAN, flags [I] (0x08), vni 100</span>
+IP (proto TCP (6), length 184)
+  <span class="hl-inner">10.0.1.9.45940 &gt; 10.0.11.211.http: HTTP GET /health HTTP/1.1 (ELB-HealthChecker/2.0)</span>
+
+8 packets captured | 10 received by filter | 0 dropped by kernel</div>
+          </div>
+
+          <div class="panel-box" style="display:flex; flex-direction:column; justify-content:space-between;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <div>
+                <div style="font-size:13px; font-weight:800; color:#fff;">CloudWatch Security Alarm</div>
+                <div class="mono" style="font-size:10.5px; color:var(--text-muted);">depi-soc-rejected-traffic-alarm (/depi/vpc/flow-logs)</div>
+              </div>
+              <span class="badge-chip" style="background:rgba(239,68,68,0.22); color:#fca5a5; border:1px solid rgba(239,68,68,0.5);">● IN ALARM</span>
+            </div>
+            <p style="font-size:11.5px; color:#cbd5e1; line-height:1.5; margin-bottom:10px;">
+              <strong style="color:#fca5a5;">Threshold Crossed:</strong> Datapoint <span class="mono" style="color:#fff;">4.0</span> exceeded threshold <span class="mono" style="color:#fff;">1.0</span> via Metric Filter <span class="mono" style="color:var(--cyan);">depi-soc-rejected-traffic-filter</span>.
+            </p>
+            <svg viewBox="0 0 460 112" style="width:100%; height:auto; background:#040814; border-radius:8px; border:1px solid rgba(148,163,184,0.16);">
+              <line x1="34" y1="22" x2="445" y2="22" stroke="#1e293b" stroke-width="1"/>
+              <line x1="34" y1="56" x2="445" y2="56" stroke="#1e293b" stroke-width="1"/>
+              <line x1="34" y1="90" x2="445" y2="90" stroke="#334155" stroke-width="1"/>
+              <line x1="34" y1="76" x2="445" y2="76" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="5 4"/>
+              <text x="440" y="72" text-anchor="end" fill="#fbbf24" font-size="9" font-family="monospace">Threshold = 1.0</text>
+              <path d="M 45 90 L 110 88 L 165 82 L 220 70 L 285 38 L 350 22 L 420 26 L 420 90 Z" fill="rgba(231, 21, 123, 0.22)"/>
+              <polyline points="45,90 110,88 165,82 220,70 285,38 350,22 420,26" fill="none" stroke="#E7157B" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="220" cy="70" r="4" fill="#E7157B" stroke="#fff" stroke-width="1.3"/>
+              <text x="220" y="61" text-anchor="middle" fill="#fbcfe8" font-size="9" font-family="monospace">4.0 ALARM</text>
+              <circle cx="350" cy="22" r="4.5" fill="#ef4444" stroke="#fff" stroke-width="1.5"/>
+              <text x="350" y="14" text-anchor="middle" fill="#f8fafc" font-size="9" font-family="monospace">IR Quarantine Surge</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 2: INCIDENT RESPONSE PLAYBOOK (INC-2026-001)
+       ========================================================================= -->
+  <div id="modal-ir" class="modal-backdrop" onclick="backdropClose(event, 'modal-ir')">
+    <div class="modal-shell">
+      <div class="modal-hdr">
+        <div>
+          <div style="font-size:15px; font-weight:800; color:#fff;">Incident Response Playbook — Live Drill <span class="mono" style="color:#f87171;">INC-2026-001</span></div>
+          <div class="mono" style="font-size:11px; color:var(--text-muted);">CloudTrail Verified • Containment 22:31:44Z → Encrypted EBS Snapshot 22:31:47Z (3.0s Gap) • 0 ms Downtime</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="hud-btn accent-red" onclick="replayIrModal()">▶ Replay 5-Step Timeline</button>
+          <button type="button" class="hud-btn" onclick="closeModal('modal-ir')">✕ Close</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div style="display:flex; flex-direction:column; gap:10px;" id="ir-steps-wrap">
+          <div class="panel-box ir-step-card" data-step="1" style="border-left:3px solid var(--violet);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="color:#fff; font-size:13px;">01. Out-of-Band Deep Packet Visibility (AWS Nitro Traffic Mirroring)</strong>
+              <span class="mono badge-chip" style="background:rgba(168,85,247,0.2); color:#e9d5ff;">22:31:37 UTC</span>
+            </div>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.55;">Hypervisor-level session <span class="mono" style="color:#d8b4fe;">tms-0eb3d11de06823091</span> (VXLAN UDP 4789, VNI 100) mirrored live <span class="mono">AppEc2A</span> packets (<span class="mono">eni-095c39138e59cfba3</span>) to <span class="mono">SensorEc2 (ens5)</span> — capturing 8 packets with 0 kernel drops.</p>
+          </div>
+
+          <div class="panel-box ir-step-card" data-step="2" style="border-left:3px solid var(--crimson);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="color:#fff; font-size:13px;">02. Dynamic Network Containment (CloudTrail: ModifyInstanceAttribute)</strong>
+              <span class="mono badge-chip" style="background:rgba(239,68,68,0.22); color:#fecaca;">22:31:44 UTC</span>
+            </div>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.55;">Compromised host <span class="mono" style="color:#fca5a5;">i-01d4395b436c650b8</span> swapped immediately to <span class="mono" style="color:#fca5a5;">depi-sg-ir-quarantine (sg-05b8e31e1f047545a)</span> enforcing <strong>0 Inbound / 0 Outbound</strong>. Instance kept <strong>RUNNING</strong> to preserve volatile RAM &amp; active sockets.</p>
+          </div>
+
+          <div class="panel-box ir-step-card" data-step="3" style="border-left:3px solid var(--amber);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="color:#fff; font-size:13px;">03. Forensic Disk Preservation (CloudTrail: CreateSnapshot — +3.0s)</strong>
+              <span class="mono badge-chip" style="background:rgba(245,158,11,0.22); color:#fde68a;">22:31:47 UTC</span>
+            </div>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.55;">Encrypted EBS Forensic Snapshot <span class="mono" style="color:#fde68a;">snap-05325b5d905ed9778</span> captured from root volume <span class="mono">vol-025250a2dd58d2971</span> with chain-of-custody tags <span class="mono">IncidentID=INC-2026-001</span> (<strong style="color:var(--emerald);">100% Completed • Encrypted: True</strong>).</p>
+          </div>
+
+          <div class="panel-box ir-step-card" data-step="4" style="border-left:3px solid var(--emerald);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="color:#fff; font-size:13px;">04. Zero-Downtime Multi-AZ Continuity (Automatic ALB Failover)</strong>
+              <span class="mono badge-chip" style="background:rgba(34,197,94,0.22); color:#bbf7d0;">22:32:34 UTC</span>
+            </div>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.55;">ALB marked <span class="mono" style="color:#fca5a5;">AppEc2A</span> unhealthy (<span class="mono">Target.Timeout</span>) and shifted <strong>100% of live HTTPS traffic (4/4 requests)</strong> to <span class="mono" style="color:#86efac;">AppEc2B (us-east-1b, 10.0.12.171)</span> with Private RDS latencies of <span class="mono">0.93–4.06 ms</span>.</p>
+          </div>
+
+          <div class="panel-box ir-step-card" data-step="5" style="border-left:3px solid var(--cyan);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <strong style="color:#fff; font-size:13px;">05. Detection, Alerting &amp; Athena Forensic Confirmation</strong>
+              <span class="mono badge-chip" style="background:rgba(0,240,255,0.2); color:#cffafe;">POST-CONTAINMENT</span>
+            </div>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.55;">CloudWatch Alarm <span class="mono" style="color:#fca5a5;">depi-soc-rejected-traffic-alarm</span> entered <strong>ALARM</strong> (<span class="mono">4.0 &gt;= 1.0</span>), while Athena SQL verified <strong>152 ALB REJECT flows</strong> and <strong>40 outbound REJECT flows</strong> blocked cold on the isolated ENI.</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel-box">
+            <h3 style="font-size:12.5px; text-transform:uppercase; color:var(--cyan); margin-bottom:10px;">Before vs. After Containment Matrix</h3>
+            <table class="data-table">
+              <thead><tr><th>Control Plane Metric</th><th>Before IR</th><th>After Quarantine</th></tr></thead>
+              <tbody>
+                <tr><td>AppEc2A Security Group</td><td class="mono" style="color:var(--emerald);">sg-06d704952c8a19003</td><td class="mono" style="color:#f87171;">sg-05b8e31e1f047545a (0/0)</td></tr>
+                <tr><td>EC2 Instance State</td><td>Running (Serving AZ-A)</td><td style="color:#fde68a;">Running (Volatile RAM Preserved)</td></tr>
+                <tr><td>Traffic Routing</td><td>50/50 Multi-AZ</td><td style="color:var(--emerald);">100% Auto-Failover → us-east-1b</td></tr>
+                <tr><td>Private RDS Latency</td><td class="mono">1.30 – 3.19 ms</td><td class="mono" style="color:var(--emerald);">0.93 – 4.06 ms (0 ms Outage)</td></tr>
+                <tr><td>Forensic Evidence</td><td>None</td><td class="mono" style="color:#fde68a;">snap-05325b5d905ed9778 (Encrypted)</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="panel-box" style="display:flex; flex-direction:column; gap:8px;">
+            <h3 style="font-size:12.5px; text-transform:uppercase; color:var(--amber);">Tier-1 Production Hardening Roadmap</h3>
+            <div style="font-size:11.8px; color:#cbd5e1; line-height:1.55;">
+              <p style="margin-bottom:8px;"><strong style="color:#fff;">1. Scoped IAM IR Role + Hardware MFA:</strong> Execute containment exclusively via a dedicated <span class="mono" style="color:var(--cyan);">IR-Responder-Role</span> restricted to <span class="mono">ModifyInstanceAttribute</span> and <span class="mono">CreateSnapshot</span>.</p>
+              <p style="margin-bottom:8px;"><strong style="color:#fff;">2. Event-Driven SOAR (EventBridge + Lambda):</strong> Connect GuardDuty &amp; CloudWatch Alarms to automated sub-second SG isolation, EBS snapshotting, and volatile RAM capture.</p>
+              <p><strong style="color:#fff;">3. Secret Rotation &amp; WORM Forensics:</strong> Rotate <span class="mono">X-Origin-Verify</span> and RDS credentials via AWS Secrets Manager and enable S3 Object Lock (Compliance Mode) on forensic log buckets.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 3: ARCHITECTURE DOMAINS, 38-ID INVENTORY & TEARDOWN AUDIT
+       ========================================================================= -->
+  <div id="modal-inventory" class="modal-backdrop" onclick="backdropClose(event, 'modal-inventory')">
+    <div class="modal-shell">
+      <div class="modal-hdr">
+        <div>
+          <div style="font-size:15px; font-weight:800; color:#fff;">6 Architecture Domains, 38-ID Resource Inventory &amp; Teardown Audit</div>
+          <div class="mono" style="font-size:11px; color:var(--text-muted);">Cloud Security Architect: Ammar Yaser • All Live IDs Verified in us-east-1</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="hud-btn accent-cyan" onclick="downloadTelemetryJson()">⬇ Export Telemetry JSON</button>
+          <button type="button" class="hud-btn" onclick="closeModal('modal-inventory')">✕ Close</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <!-- 6 Architecture Domains -->
+        <div class="grid-3" id="domains-grid"></div>
+
+        <!-- Animated Teardown Audit Simulator -->
+        <div class="panel-box" style="border-color:rgba(34,197,94,0.4);">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+            <div>
+              <div style="font-size:13px; font-weight:800; color:#86efac;">Automated Lifecycle Teardown Audit (<span class="mono">scripts/cleanup_all.sh</span>)</div>
+              <div id="teardown-status" class="mono" style="font-size:11px; color:var(--text-muted);">Reverse-dependency cleanup verified across 15 AWS resource checks in us-east-1.</div>
+            </div>
+            <button type="button" class="hud-btn accent-emerald" onclick="runTeardownSim()">▶ Simulate cleanup_all.sh Audit</button>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:7px;" id="audit-grid"></div>
+        </div>
+
+        <!-- 38-ID Searchable Resource Inventory -->
+        <div class="panel-box">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+            <div style="display:flex; flex-wrap:wrap; gap:5px;" id="inv-layer-filters">
+              <button type="button" class="mini-btn active" onclick="setInvLayer('ALL', this)">All Layers (38)</button>
+              <button type="button" class="mini-btn" onclick="setInvLayer('Core VPC', this)">Core VPC</button>
+              <button type="button" class="mini-btn" onclick="setInvLayer('Edge & Hybrid', this)">Edge &amp; Hybrid</button>
+              <button type="button" class="mini-btn" onclick="setInvLayer('SOC & IR', this)">SOC &amp; IR</button>
+            </div>
+            <input id="inv-search" type="text" oninput="renderInventory()" placeholder="Search ID, Service, CIDR (e.g. sg-, snap-, tgw-)..."
+              style="padding:5px 10px; border-radius:7px; font-size:11.5px; background:#040814; border:1px solid rgba(148,163,184,0.28); color:#fff; width:260px; outline:none;" />
+          </div>
+          <div style="max-height:300px; overflow-y:auto;">
+            <table class="data-table">
+              <thead><tr><th>Service / Resource</th><th>Verified AWS ID / Endpoint</th><th>Layer</th><th>Details</th><th style="text-align:right;">Action</th></tr></thead>
+              <tbody id="inv-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       COMPLETE 3D WEBGL ENGINE, OFFICIAL AWS VECTOR SCULPTURES & TELEMETRY
+       ========================================================================= -->
+  <script>
+    /* -------------------------------------------------------------------------
+       1. VERIFIED TELEMETRY DATA (AMMAR YASER — US-EAST-1)
+       ------------------------------------------------------------------------- */
+    const ARCHITECT_TELEMETRY = {
+      project: "AWS Enterprise Multi-AZ Cloud Security & SOC Architecture",
+      architect: "Ammar Yaser",
+      repository: "https://github.com/ammaryasser263/aws-enterprise-security-architecture",
+      region: "us-east-1",
+      captured_utc: "2026-11-26T22:49:39.911816Z",
+      core_network: {
+        vpc_id: "vpc-0ccc252f51399d53d",
+        cidr: "10.0.0.0/16",
+        subnets: 8,
+        chained_security_groups: 7,
+        stateless_nacls: 3,
+        private_app_rtb: "rtb-08aa62e833a7b22c2"
+      },
+      compute_and_rds: {
+        alb_dns: "depi-alb-public-prod-1467308128.us-east-1.elb.amazonaws.com",
+        origin_verify_header: "[REDACTED] (VERIFIED)",
+        rds_endpoint: "depi-ent-rds-mysql.ccviiysyyq03.us-east-1.rds.amazonaws.com",
+        rds_private_ip: "10.0.21.209",
+        app_ec2_az_a: { id: "i-01d4395b436c650b8", az: "us-east-1a", ip: "10.0.11.211", eni: "eni-095c39138e59cfba3" },
+        app_ec2_az_b: { id: "i-02d506e67619d4f92", az: "us-east-1b", ip: "10.0.12.171" },
+        sensor_ec2: { id: "i-0f523647741bbb115", az: "us-east-1b", ip: "10.0.12.96", eni: "eni-053766801a934fb03" }
+      },
+      edge_and_waf: {
+        cloudfront_id: "E16RR6M1V2GLGW",
+        cloudfront_domain: "d38gpvd42cn0kx.cloudfront.net",
+        static_s3_bucket: "depi-edge-static-946656175124",
+        waf_web_acl: "depi-waf-acl-edge-prod",
+        route53_health_check_id: "eda2199c-6776-5102-0201-221d5d655d99"
+      },
+      hybrid: {
+        peer_vpc_id: "vpc-02be389490b652e8b",
+        vpc_peering_id: "pcx-0dff58b80a81f011e",
+        transit_gateway_id: "tgw-08127ac4228b8e67d",
+        site_to_site_vpn_id: "vpn-00af7eceb57adda70",
+        client_vpn_id: "cvpn-endpoint-0d02c6eba7e6fe64f"
+      },
+      soc_and_ir: {
+        athena_totals: { total_flows: 25198, accept_flows: 22635, reject_flows: 2563 },
+        mirror_session_id: "tms-0eb3d11de06823091",
+        vxlan_vni: 100,
+        cw_alarm_name: "depi-soc-rejected-traffic-alarm",
+        quarantine_sg: "sg-05b8e31e1f047545a",
+        forensic_snapshot_id: "snap-05325b5d905ed9778",
+        mttr_gap_seconds: 3,
+        failover_downtime_ms: 0,
+        teardown_audit: "15/15 Verified Cleaned Up"
+      }
+    };
+
+    const NODE_META = {
+      internet: {
+        title: "Internet Clients & Attack Vectors",
+        sub: "Global HTTPS clients plus simulated SQLi, XSS & HTTP Flood probes",
+        cat: "External", color: "#38bdf8", icon: "globe", badge: "Internet",
+        id: "0.0.0.0/0 (Global Edge Entry)",
+        net: "HTTPS :443 (HTTP :80 → 301 Redirect)",
+        ctrl: "Forced through Edge WAFv2 & CloudFront CDN",
+        ev: "Verified 301 HTTPS redirect, 403 WAF blocks on SQLi/XSS/Flood, and 000 timeout on direct ALB bypass.",
+        pos: [-11.5, 5.2, -13.5]
+      },
+      route53: {
+        title: "Amazon Route 53 Health Check",
+        sub: "Multi-region synthetic availability monitoring (/health)",
+        cat: "Networking", color: "#8C4FFF", icon: "r53", badge: "Route 53 (4 Regions)",
+        id: "eda2199c-6776-5102-0201-221d5d655d99",
+        net: "HTTPS :443 /health • 10s Interval",
+        ctrl: "Global Distributed Health Checkers",
+        ev: "Verified Healthy (HTTP 200 OK) across 4 global probe regions: us-east-1, us-west-1 (x2), and ap-northeast-1.",
+        pos: [-5.5, 5.2, -13.5]
+      },
+      waf: {
+        title: "AWS WAFv2 Protection Pack (Global)",
+        sub: "Layer 7 Edge Firewall — 6 Managed Rule Groups + Rate Limit",
+        cat: "Security", color: "#DD344C", icon: "waf", badge: "AWS WAFv2 (Edge)",
+        id: "arn:aws:wafv2:us-east-1:946656175124:global/webacl/depi-waf-acl-edge-prod/fbf5b72d-5557-47da-9a1d-8e5e17ae3f4b",
+        net: "Attached to CloudFront E16RR6M1V2GLGW",
+        ctrl: "6 AWS Managed Rules + Rate Limit (100 reqs / 5 min) • Logs: aws-waf-logs-depi-edge-prod",
+        ev: "Blocked SQLi (?id=1' OR '1'='1) with 403, XSS (\u003cscript\u003ealert(1)\u003c/script\u003e) with 403, and HTTP Flood with 20/20 blocked.",
+        pos: [0.5, 5.2, -13.5]
+      },
+      cloudfront: {
+        title: "Amazon CloudFront CDN",
+        sub: "Dual-origin Edge Distribution (Private S3 OAC + Locked ALB)",
+        cat: "Networking", color: "#8C4FFF", icon: "cf", badge: "CloudFront CDN",
+        id: "E16RR6M1V2GLGW",
+        net: "d38gpvd42cn0kx.cloudfront.net",
+        ctrl: "HSTS, CSP, X-Frame-Options: DENY, nosniff + X-Origin-Verify [REDACTED]",
+        ev: "Serves /static/* from private S3 via SigV4 OAC (200 OK Hit from cloudfront) and forwards dynamic traffic to origin-locked ALB.",
+        pos: [6.5, 5.2, -13.5]
+      },
+      s3oac: {
+        title: "Private S3 Static Origin (OAC)",
+        sub: "Block All Public Access + CloudFront SigV4 Bucket Policy",
+        cat: "Storage", color: "#3F8624", icon: "s3", badge: "Private S3 (OAC)",
+        id: "depi-edge-static-946656175124",
+        net: "s3://depi-edge-static-946656175124/static/banner.html",
+        ctrl: "Bucket Policy scoped strictly to AWS:SourceArn (E16RR6M1V2GLGW)",
+        ev: "Direct S3 URL returned 403 AccessDenied; CloudFront /static/banner.html returned HTTP/2 200 (Hit from cloudfront).",
+        pos: [12.5, 5.2, -13.5]
+      },
+      natgw: {
+        title: "Managed NAT Gateway (AZ-A)",
+        sub: "Controlled outbound egress for Private App Subnets",
+        cat: "Networking", color: "#8C4FFF", icon: "nat", badge: "NAT Gateway",
+        id: "depi-nat-gw-az-a",
+        net: "Public Subnet A (subnet-04e16cff6c22bd8c3) • 10.0.1.182",
+        ctrl: "Route 0.0.0.0/0 from Private App RTB rtb-08aa62e833a7b22c2",
+        ev: "Provides outbound SSM & patch egress for private EC2 fleet without assigning any Public IPv4 addresses.",
+        pos: [-6.5, 0.2, -3.2]
+      },
+      alb: {
+        title: "Multi-AZ Application Load Balancer",
+        sub: "Origin-locked Layer 7 Load Balancer (us-east-1a & us-east-1b)",
+        cat: "Networking", color: "#8C4FFF", icon: "alb", badge: "Multi-AZ ALB",
+        id: "depi-alb-public-prod-1467308128.us-east-1.elb.amazonaws.com",
+        net: "Nodes: 10.0.1.9 (AZ-A) & 10.0.2.246 (AZ-B)",
+        ctrl: "sg-0b740f418c2f1f4f5 (Inbound pl-3b927c52 ONLY) + X-Origin-Verify [REDACTED] / Default 403",
+        ev: "Direct ALB bypass timed out (HTTP 000). Shifted 100% of live traffic to us-east-1b with 0 ms downtime during IR drill.",
+        pos: [0.5, 0.2, -3.2]
+      },
+      appec2a: {
+        title: "AppEc2A — Primary App Tier (AZ-A)",
+        sub: "Private EC2 hosting Live Portal (Zero SSH, SSM Managed)",
+        cat: "Compute", color: "#ED7100", icon: "ec2", badge: "AppEc2A (AZ-A)",
+        id: "i-01d4395b436c650b8",
+        net: "10.0.11.211 (subnet-0cfec59a4fbe54881) • ENI: eni-095c39138e59cfba3",
+        ctrl: "Normal: sg-06d704952c8a19003 | IR Quarantine: sg-05b8e31e1f047545a (0 In / 0 Out)",
+        ev: "Positive SSM test to RDS succeeded in 0.02s. Quarantined at 22:31:44Z and snapshotted at 22:31:47Z while kept running.",
+        pos: [-4.4, 0.2, 1.8]
+      },
+      appec2b: {
+        title: "AppEc2B — HA App Tier (AZ-B)",
+        sub: "Private EC2 providing Multi-AZ Active-Active & Failover",
+        cat: "Compute", color: "#ED7100", icon: "ec2", badge: "AppEc2B (AZ-B)",
+        id: "i-02d506e67619d4f92",
+        net: "10.0.12.171 (subnet-0c7d34954e0fe0d49)",
+        ctrl: "sg-06d704952c8a19003 (Chained ALB → App → RDS)",
+        ev: "Absorbed 100% of live HTTPS traffic (4/4 requests, 0 ms downtime) with 0.93–4.06 ms RDS latency during IR quarantine.",
+        pos: [2.6, 0.2, 1.8]
+      },
+      sensor: {
+        title: "SecOps Traffic Mirroring Sensor",
+        sub: "Passive packet inspection appliance receiving VXLAN VNI 100",
+        cat: "Compute", color: "#ED7100", icon: "sensor", badge: "SensorEc2 (VXLAN)",
+        id: "i-0f523647741bbb115",
+        net: "10.0.12.96 (us-east-1b) • ENI: eni-053766801a934fb03",
+        ctrl: "sg-0d6835cd376bb6ca8 (UDP 4789 from App SG; Blocked from RDS 3306)",
+        ev: "Captured 8 live VXLAN packets (0 dropped) on ens5. Negative SSM micro-segmentation test to RDS:3306 cleanly TIMED OUT.",
+        pos: [7.6, 0.2, 1.8]
+      },
+      rds: {
+        title: "Multi-AZ Encrypted RDS MySQL 8.0",
+        sub: "Isolated Database Tier — Zero Internet Route & Chained SG",
+        cat: "Database", color: "#3B48CC", icon: "rds", badge: "Multi-AZ RDS MySQL",
+        id: "depi-ent-rds-mysql.ccviiysyyq03.us-east-1.rds.amazonaws.com",
+        net: "10.0.21.209:3306 (Isolated Subnets 10.0.21.0/24 & 10.0.22.0/24)",
+        ctrl: "sg-054124abee8835402 (3306 from App SG ONLY) • RTB: 10.0.0.0/16 local only",
+        ev: "Publicly Accessible: No, Multi-AZ: Yes, KMS Encrypted: Yes. AppEc2A connected in 0.02s; SensorEc2 blocked (TIMEOUT).",
+        pos: [-1.4, 0.2, 6.8]
+      },
+      vpce: {
+        title: "AWS PrivateLink VPC Endpoints",
+        sub: "S3 Gateway Endpoint + KMS Interface Endpoint",
+        cat: "Networking", color: "#8C4FFF", icon: "vpce", badge: "PrivateLink VPCE",
+        id: "S3 Gateway + KMS Interface Endpoints",
+        net: "Endpoints Subnets 10.0.31.0/24 & 10.0.32.0/24",
+        ctrl: "sg-002467d789375af70 (HTTPS 443 from 10.0.0.0/16) • RTB: rtb-08aa62e833a7b22c2",
+        ev: "Keeps S3 prefix list traffic and KMS cryptographic API calls strictly inside the private AWS backbone.",
+        pos: [5.5, 0.2, 6.8]
+      },
+      peering: {
+        title: "VPC Peering — Partner VPC",
+        sub: "Private Layer 3 interconnect to Partner Network",
+        cat: "Networking", color: "#8C4FFF", icon: "peer", badge: "VPC Peering",
+        id: "pcx-0dff58b80a81f011e",
+        net: "Partner VPC: vpc-02be389490b652e8b (10.1.0.0/16)",
+        ctrl: "Route 10.1.0.0/16 → pcx on rtb-08aa62e833a7b22c2",
+        ev: "Verified Active non-transitive peering link between Core VPC (10.0.0.0/16) and Partner VPC (10.1.0.0/16).",
+        pos: [-17.5, 0.2, -2.5]
+      },
+      tgw: {
+        title: "Transit Gateway Hub & S2S IPsec VPN",
+        sub: "Hub-and-Spoke Hybrid Routing to On-Premises HQ",
+        cat: "Networking", color: "#8C4FFF", icon: "tgw", badge: "Transit Gateway + S2S",
+        id: "tgw-08127ac4228b8e67d / vpn-00af7eceb57adda70",
+        net: "On-Prem HQ 192.168.0.0/16 • Customer GW 198.51.100.10",
+        ctrl: "Route 192.168.0.0/16 → TGW on Private App RTB",
+        ev: "Transit Gateway deployed with both Core VPC attachment and Site-to-Site IPsec VPN verified Available.",
+        pos: [-17.5, 0.2, 2.5]
+      },
+      clientvpn: {
+        title: "AWS Client VPN (Mutual-TLS)",
+        sub: "Certificate-authenticated remote admin access",
+        cat: "Security", color: "#DD344C", icon: "vpn", badge: "Client VPN (mTLS)",
+        id: "cvpn-endpoint-0d02c6eba7e6fe64f",
+        net: "Client Pool 172.16.0.0/22 → Authorized 10.0.0.0/16",
+        ctrl: "sg-0dd39c1faec9a0340 + Mutual-TLS ACM Certificate • Split-Tunnel Enabled",
+        ev: "Associated with PrivateAppSubnetA (subnet-0cfec59a4fbe54881) with least-privilege authorization rules.",
+        pos: [-17.5, 0.2, 7.5]
+      },
+      athena: {
+        title: "Dual VPC Flow Logs & Amazon Athena SQL",
+        sub: "S3 forensic archive + serverless SQL threat hunting",
+        cat: "Analytics", color: "#8C4FFF", icon: "athena", badge: "Athena + Flow Logs",
+        id: "fl-049f520a450e78a7e (S3) & fl-045bb608db9d10558 (CW)",
+        net: "s3://depi-soc-logs-946656175124/flow-logs/ • /depi/vpc/flow-logs",
+        ctrl: "SSE-S3 AES256 Encrypted • Block All Public Access: On",
+        ev: "Indexed 25,198 live VPC flows via Athena SQL (22,635 ACCEPT / 2,563 REJECT) across 3 SUCCEEDED hunting queries.",
+        pos: [17.5, 0.2, -2.5]
+      },
+      alarm: {
+        title: "CloudWatch Security Alarm",
+        sub: "Real-time alerting on lateral blocks & IR quarantine REJECTs",
+        cat: "CloudWatch", color: "#E7157B", icon: "cw", badge: "CW Alarm (ALARM)",
+        id: "depi-soc-rejected-traffic-alarm",
+        net: "DEPI/NetworkSecurity :: RejectedPacketsCount",
+        ctrl: "Metric Filter: depi-soc-rejected-traffic-filter (action='REJECT')",
+        ev: "Triggered IN ALARM with datapoint 4.0 >= threshold 1.0 immediately after blocked probes and IR quarantine.",
+        pos: [17.5, 0.2, 2.5]
+      },
+      snapshot: {
+        title: "Encrypted EBS Forensic Snapshot",
+        sub: "Chain-of-custody disk preservation (INC-2026-001)",
+        cat: "Storage", color: "#3F8624", icon: "ebs", badge: "EBS Forensic Snap",
+        id: "snap-05325b5d905ed9778",
+        net: "Root Volume: vol-025250a2dd58d2971 (AppEc2A)",
+        ctrl: "Quarantine SG: sg-05b8e31e1f047545a (0/0) • Encrypted: True",
+        ev: "Initiated 3 seconds after containment (22:31:44Z → 22:31:47Z), verified 100% Completed while EC2 stayed running.",
+        pos: [17.5, 0.2, 7.5]
+      }
+    };
+
+    const SCENARIOS = {
+      normal: {
+        btnClass: "active",
+        cam: "overview",
+        desc: "<strong style='color:var(--emerald);'>1. Normal Multi-AZ &amp; OAC:</strong> Verified HTTPS packets flow Internet → Route 53 → WAFv2 → CloudFront → Private S3 (SigV4 OAC 200 Hit) &amp; CloudFront → ALB (X-Origin-Verify: [REDACTED]) → AppEc2A/B → Encrypted RDS MySQL (1.30–3.19 ms).",
+        flows: [
+          { from: "internet", to: "route53", color: 0x00f0ff, speed: 0.48 },
+          { from: "route53", to: "waf", color: 0x00f0ff, speed: 0.48 },
+          { from: "waf", to: "cloudfront", color: 0x00f0ff, speed: 0.48 },
+          { from: "cloudfront", to: "s3oac", color: 0x22c55e, speed: 0.52 },
+          { from: "cloudfront", to: "alb", color: 0x00f0ff, speed: 0.42 },
+          { from: "alb", to: "appec2a", color: 0x22c55e, speed: 0.45 },
+          { from: "alb", to: "appec2b", color: 0x22c55e, speed: 0.45 },
+          { from: "appec2a", to: "rds", color: 0x3b82f6, speed: 0.44 },
+          { from: "appec2b", to: "rds", color: 0x3b82f6, speed: 0.44 },
+          { from: "appec2b", to: "vpce", color: 0x8c4fff, speed: 0.35 }
+        ],
+        logs: [
+          ["SYS", "CloudFront E16RR6M1V2GLGW /static/banner.html → HTTP/2 200 (Hit from cloudfront)"],
+          ["FLOW", "ACCEPT eni-095c39138e59cfba3 10.0.11.211 → 10.0.21.209:3306 latency=2.38ms"],
+          ["SYS", "Route53 HC eda2199c-6776-5102-0201-221d5d655d99: Healthy across 4 global regions"],
+          ["FLOW", "ACCEPT AppEc2B 10.0.12.171 → 10.0.21.209:3306 latency=1.30ms (X-Origin-Verify VERIFIED)"]
+        ]
+      },
+      edge: {
+        btnClass: "active-red",
+        cam: "edge",
+        desc: "<strong style='color:#f87171;'>2. Edge Attacks &amp; Origin Bypass Defense:</strong> Live SQLi, XSS, and 120-req Flood blocked 403 at AWS WAFv2 (20/20 post-burst); direct S3 URL returns 403 AccessDenied; direct ALB bypass drops with 000 Timeout (Prefix List pl-3b927c52).",
+        flows: [
+          { from: "internet", to: "waf", color: 0xef4444, speed: 0.65, blockAtEnd: true },
+          { from: "internet", to: "s3oac", color: 0xf59e0b, speed: 0.50, blockAtEnd: true, arc: 4.5 },
+          { from: "internet", to: "alb", color: 0xef4444, speed: 0.52, blockAtEnd: true, arc: 2.5 }
+        ],
+        logs: [
+          ["WAF", "BLOCK 403 SQLi ?id=1' OR '1'='1 (AWSManagedRulesSQLiRuleSet) → aws-waf-logs-depi-edge-prod"],
+          ["WAF", "BLOCK 403 XSS payload (AWSManagedRulesCommonRuleSet) at Edge POP IAD55-P3"],
+          ["WAF", "RATE-LIMIT BLOCK 403 (>100 reqs/5m): 20/20 follow-up flood requests dropped"],
+          ["SYS", "Direct S3 bypass → 403 AccessDenied | Direct ALB bypass → 000 Timeout (pl-3b927c52)"]
+        ]
+      },
+      microseg: {
+        btnClass: "active-emerald",
+        cam: "core",
+        desc: "<strong style='color:var(--emerald);'>3. Zero-Trust Micro-Segmentation (Passwordless SSM):</strong> Chained SG enforcement proven live — AppEc2A reaches RDS 10.0.21.209:3306 in 0.02s, while SensorEc2 in the same VPC hits silent TIMEOUT.",
+        flows: [
+          { from: "appec2a", to: "rds", color: 0x22c55e, speed: 0.55 },
+          { from: "appec2b", to: "rds", color: 0x22c55e, speed: 0.50 },
+          { from: "sensor", to: "rds", color: 0xef4444, speed: 0.58, blockAtEnd: true }
+        ],
+        logs: [
+          ["FLOW", "SSM Positive Test: AppEc2A (sg-06d704952c8a19003) → 10.0.21.209:3306 Connected (0.02s)"],
+          ["FLOW", "SSM Negative Test: SensorEc2 (sg-0d6835cd376bb6ca8) → 10.0.21.209:3306 TIMEOUT (Silent Drop)"],
+          ["SYS", "Zero-SSH verified: Public NACL DENY 22/3389 • All 3 private EC2s have zero public IPv4"]
+        ]
+      },
+      mirror: {
+        btnClass: "active-violet",
+        cam: "core",
+        desc: "<strong style='color:#d8b4fe;'>4. Out-of-Band AWS Nitro Traffic Mirroring:</strong> Hypervisor-level session tms-0eb3d11de06823091 encapsulates live AppEc2A traffic in VXLAN UDP 4789 (VNI 100) to SensorEc2 — 8 packets captured, 0 dropped.",
+        flows: [
+          { from: "alb", to: "appec2a", color: 0x00f0ff, speed: 0.45 },
+          { from: "appec2a", to: "sensor", color: 0xa855f7, speed: 0.62, arc: 3.4 },
+          { from: "sensor", to: "athena", color: 0xc084fc, speed: 0.42 }
+        ],
+        logs: [
+          ["VXLAN", "10.0.11.211.65516 > 10.0.12.96.4789 VXLAN vni 100 | Inner: 10.0.2.246 → 10.0.11.211 GET /health"],
+          ["VXLAN", "10.0.11.211.65511 > 10.0.12.96.4789 VXLAN vni 100 | Inner: 10.0.1.9 → 10.0.11.211 GET /health"],
+          ["SYS", "tcpdump ens5 complete: 8 packets captured | 10 received by filter | 0 dropped by kernel"]
+        ]
+      },
+      ir: {
+        btnClass: "active-red",
+        cam: "overview",
+        desc: "<strong style='color:#f87171;'>5. INC-2026-001 3-Second IR Quarantine Drill:</strong> Crimson 0/0 Quarantine SG isolates AppEc2A (22:31:44Z), Encrypted EBS Snapshot triggers +3s later (22:31:47Z), CW Alarm fires ALARM, and ALB shifts 100% traffic to us-east-1b (0 ms downtime).",
+        flows: [
+          { from: "cloudfront", to: "alb", color: 0x00f0ff, speed: 0.46 },
+          { from: "alb", to: "appec2a", color: 0xef4444, speed: 0.56, blockAtEnd: true },
+          { from: "alb", to: "appec2b", color: 0x22c55e, speed: 0.62 },
+          { from: "appec2b", to: "rds", color: 0x22c55e, speed: 0.58 },
+          { from: "appec2a", to: "alarm", color: 0xe7157b, speed: 0.52, arc: 4.0 },
+          { from: "appec2a", to: "snapshot", color: 0xf59e0b, speed: 0.46, arc: 3.0 }
+        ],
+        logs: [
+          ["IR", "[22:31:44Z] CloudTrail ModifyInstanceAttribute → AppEc2A swapped to sg-05b8e31e1f047545a (0/0)"],
+          ["IR", "[22:31:47Z] (+3.0s) CloudTrail CreateSnapshot → snap-05325b5d905ed9778 (100% Encrypted)"],
+          ["IR", "CW Alarm depi-soc-rejected-traffic-alarm → STATE: ALARM (4.0 >= 1.0 threshold)"],
+          ["FLOW", "ALB Auto-Failover → 4/4 requests served by AppEc2B us-east-1b (RDS 0.93–4.06 ms, 0 ms downtime)"]
+        ]
+      },
+      hybrid: {
+        btnClass: "active-amber",
+        cam: "hybrid",
+        desc: "<strong style='color:#fde68a;'>6. Hybrid Cloud Connectivity:</strong> Private L3 VPC Peering (10.1.0.0/16), Hub-and-Spoke Transit Gateway + Site-to-Site IPsec VPN to On-Prem HQ (192.168.0.0/16), and Mutual-TLS Client VPN (172.16.0.0/22).",
+        flows: [
+          { from: "peering", to: "appec2a", color: 0x8c4fff, speed: 0.48 },
+          { from: "tgw", to: "appec2a", color: 0xf59e0b, speed: 0.46 },
+          { from: "clientvpn", to: "appec2a", color: 0x22c55e, speed: 0.48 },
+          { from: "appec2a", to: "vpce", color: 0x00f0ff, speed: 0.40 }
+        ],
+        logs: [
+          ["HYBRID", "VPC Peering pcx-0dff58b80a81f011e ACTIVE ↔ Partner VPC 10.1.0.0/16"],
+          ["HYBRID", "Transit Gateway tgw-08127ac4228b8e67d ↔ S2S IPsec VPN vpn-00af7eceb57adda70 (HQ 192.168.0.0/16)"],
+          ["HYBRID", "Client VPN cvpn-endpoint-0d02c6eba7e6fe64f Mutual-TLS ACM Authorized → 10.0.0.0/16 (Split-Tunnel)"]
+        ]
+      }
+    };
+
+    /* -------------------------------------------------------------------------
+       2. ATHENA SQL, DOMAINS, INVENTORY & TEARDOWN AUDIT DATASETS
+       ------------------------------------------------------------------------- */
+    const ATHENA_DATA = {
+      1: {
+        qid: "879747d1-334c-4a61-8ba1-854719cca290",
+        title: "VPC Flow Logs Action Distribution (25,198 Flows)",
+        sql: "SELECT action,\n       COUNT(*) AS flow_records,\n       SUM(packets) AS total_packets,\n       SUM(bytes) AS total_bytes\nFROM vpc_flow_logs\nWHERE log_status = 'OK'\nGROUP BY action\nORDER BY flow_records DESC;",
+        cols: ["Action", "Flow Records", "Share %", "Total Packets", "Total Bytes"],
+        filters: [],
+        rows: [
+          { action: "ACCEPT", flows: 22635, share: "89.8%", packets: 121061, bytes: 24792457 },
+          { action: "REJECT", flows: 2563,  share: "10.2%", packets: 4272,   bytes: 390345 }
+        ]
+      },
+      2: {
+        qid: "d4295f67-6554-4974-a9f9-202f175fd279",
+        title: "Top REJECTED Connections by Analyst Category",
+        sql: "SELECT interface_id, srcaddr, dstaddr, dstport, protocol,\n       COUNT(*) AS reject_count\nFROM vpc_flow_logs\nWHERE action = 'REJECT'\nGROUP BY interface_id, srcaddr, dstaddr, dstport, protocol\nORDER BY reject_count DESC\nLIMIT 15;",
+        cols: ["Interface ID", "Source IP", "Destination IP", "Port", "Proto", "Rejects", "Category"],
+        filters: ["All", "IR Quarantine", "External Scanner", "Egress Blocked"],
+        rows: [
+          { eni: "eni-0a7ccfe395c158fca", src: "10.0.1.9",       dst: "10.0.11.211",   port: 80,  proto: "TCP",  count: 83, cat: "IR Quarantine",    note: "ALB AZ-A blocked by 0/0 SG" },
+          { eni: "eni-0d44f742e9cd5f7b6", src: "10.0.2.246",     dst: "10.0.11.211",   port: 80,  proto: "TCP",  count: 69, cat: "IR Quarantine",    note: "ALB AZ-B blocked by 0/0 SG" },
+          { eni: "eni-053766801a934fb03", src: "10.0.12.96",     dst: "10.0.11.211",   port: 0,   proto: "ICMP", count: 42, cat: "IR Quarantine",    note: "Sensor ICMP blocked" },
+          { eni: "eni-0a7ccfe395c158fca", src: "31.220.0.26",    dst: "10.0.1.9",      port: 23,  proto: "TCP",  count: 13, cat: "External Scanner", note: "External Telnet Scanner" },
+          { eni: "eni-0f902e785d0dab570", src: "66.132.186.175", dst: "10.0.11.16",    port: 443, proto: "TCP",  count: 10, cat: "External Scanner", note: "Perimeter HTTPS Probe" },
+          { eni: "eni-0f902e785d0dab570", src: "66.132.186.175", dst: "10.0.11.16",    port: 80,  proto: "TCP",  count: 10, cat: "External Scanner", note: "Perimeter HTTP Probe" },
+          { eni: "eni-095c39138e59cfba3", src: "10.0.11.211",    dst: "13.220.37.97",  port: 443, proto: "TCP",  count: 9,  cat: "Egress Blocked",   note: "Quarantined Egress Stopped" },
+          { eni: "eni-05739113d71eb92ef", src: "31.220.0.26",    dst: "10.0.1.182",    port: 23,  proto: "TCP",  count: 8,  cat: "External Scanner", note: "NAT GW Telnet Scan" },
+          { eni: "eni-03e2ec5aeb2d09405", src: "66.132.195.159", dst: "10.0.11.231",   port: 22,  proto: "TCP",  count: 4,  cat: "External Scanner", note: "External SSH Probe" },
+          { eni: "eni-095c39138e59cfba3", src: "10.0.11.211",    dst: "98.87.174.250", port: 443, proto: "TCP",  count: 3,  cat: "Egress Blocked",   note: "Quarantined Egress Stopped" }
+        ]
+      },
+      3: {
+        qid: "e38bda19-fae8-4a0d-86fc-93cb4704b147",
+        title: "Quarantined Host AppEc2A (eni-095c39138e59cfba3) Port Shift",
+        sql: "SELECT interface_id, action, dstport,\n       COUNT(*) AS flows, SUM(packets) AS packets\nFROM vpc_flow_logs\nWHERE interface_id = 'eni-095c39138e59cfba3'\nGROUP BY interface_id, action, dstport\nORDER BY action DESC, flows DESC\nLIMIT 15;",
+        cols: ["Interface ID", "Action", "Port", "Service Context", "Flows", "Packets"],
+        filters: ["All", "REJECT", "ACCEPT"],
+        rows: [
+          { eni: "eni-095c39138e59cfba3", action: "REJECT", port: 443,   svc: "HTTPS Egress (Post-Quarantine)", flows: 24,   packets: 152  },
+          { eni: "eni-095c39138e59cfba3", action: "REJECT", port: 123,   svc: "NTP Sync (Post-Quarantine)",     flows: 16,   packets: 16   },
+          { eni: "eni-095c39138e59cfba3", action: "ACCEPT", port: 80,    svc: "ALB HTTP Portal (Pre-IR)",       flows: 1143, packets: 5712 },
+          { eni: "eni-095c39138e59cfba3", action: "ACCEPT", port: 443,   svc: "SSM / AWS APIs (Pre-IR)",        flows: 49,   packets: 365  },
+          { eni: "eni-095c39138e59cfba3", action: "ACCEPT", port: 35756, svc: "Ephemeral Return Traffic",       flows: 31,   packets: 163  },
+          { eni: "eni-095c39138e59cfba3", action: "ACCEPT", port: 3306,  svc: "Private Multi-AZ RDS MySQL",     flows: 5,    packets: 28   }
+        ]
+      }
+    };
+
+    const DOMAINS = [
+      { num: "01", title: "Core Network & PrivateLink", color: "#8C4FFF", cam: "core", node: "vpce", proof: "Multi-AZ VPC 10.0.0.0/16, 8 tiered subnets, isolated DB route table (local only), NAT GW, S3 Gateway & KMS Interface Endpoints." },
+      { num: "02", title: "Compute, RDS & Micro-Segmentation", color: "#ED7100", cam: "core", node: "rds", proof: "Zero-SSH SSM EC2 fleet, origin-locked ALB (pl-3b927c52), Multi-AZ encrypted RDS, 7 chained SGs & 3 NACLs (App 0.02s vs Sensor TIMEOUT)." },
+      { num: "03", title: "Hybrid Cloud Connectivity", color: "#f59e0b", cam: "hybrid", node: "tgw", proof: "Active VPC Peering (10.1.0.0/16), Transit Gateway hub + Site-to-Site IPsec VPN (HQ 192.168.0.0/16), and Mutual-TLS Client VPN (172.16.0.0/22)." },
+      { num: "04", title: "Edge Delivery, OAC & Resilience", color: "#3F8624", cam: "edge", node: "s3oac", proof: "CloudFront E16RR6M1V2GLGW with SigV4 S3 OAC (200 Hit vs 403 Direct), HSTS/CSP/DENY headers, and 4-region Healthy Route 53 checks." },
+      { num: "05", title: "Edge WAFv2 & DDoS Defense", color: "#DD344C", cam: "edge", node: "waf", proof: "Global WAFv2 with 6 AWS Managed Rule Groups + 100/5m Rate Limit blocking SQLi, XSS, and 20/20 flood requests with CloudWatch logging." },
+      { num: "06", title: "SOC, Forensics & Incident Response", color: "#E7157B", cam: "soc", node: "snapshot", proof: "Dual VPC Flow Logs, 8 Nitro VXLAN VNI 100 packets (0 dropped), 25,198 Athena flows, CW ALARM, and 3s Quarantine + Encrypted EBS Snapshot." }
+    ];
+
+    const INVENTORY = [
+      { name: "Core Production VPC", id: "vpc-0ccc252f51399d53d", layer: "Core VPC", detail: "10.0.0.0/16 • 8 Subnets • Multi-AZ" },
+      { name: "Public Subnet A (AZ-A)", id: "subnet-04e16cff6c22bd8c3", layer: "Core VPC", detail: "10.0.1.0/24 • ALB + NAT GW" },
+      { name: "Public Subnet B (AZ-B)", id: "subnet-05e3e06b3ee095f47", layer: "Core VPC", detail: "10.0.2.0/24 • ALB HA" },
+      { name: "Private App Subnet A (AZ-A)", id: "subnet-0cfec59a4fbe54881", layer: "Core VPC", detail: "10.0.11.0/24 • Zero Public IP" },
+      { name: "Private App Subnet B (AZ-B)", id: "subnet-0c7d34954e0fe0d49", layer: "Core VPC", detail: "10.0.12.0/24 • AppEc2B + Sensor" },
+      { name: "Private App Route Table", id: "rtb-08aa62e833a7b22c2", layer: "Core VPC", detail: "NAT, S3 VPCE, Peering & TGW Routes" },
+      { name: "SG: Public ALB Lockdown", id: "sg-0b740f418c2f1f4f5", layer: "Core VPC", detail: "Inbound pl-3b927c52 ONLY" },
+      { name: "SG: Private App Tier", id: "sg-06d704952c8a19003", layer: "Core VPC", detail: "Chained ALB → App → RDS & VXLAN" },
+      { name: "SG: Isolated RDS MySQL", id: "sg-054124abee8835402", layer: "Core VPC", detail: "3306 from App SG ONLY" },
+      { name: "SG: VPC Interface Endpoints", id: "sg-002467d789375af70", layer: "Core VPC", detail: "KMS Interface HTTPS 443" },
+      { name: "SG: AWS Client VPN", id: "sg-0dd39c1faec9a0340", layer: "Core VPC", detail: "Mutual-TLS Remote Access" },
+      { name: "SG: Mirror Sensor Appliance", id: "sg-0d6835cd376bb6ca8", layer: "Core VPC", detail: "UDP 4789 VXLAN • RDS Blocked" },
+      { name: "SG: IR Quarantine (0/0)", id: "sg-05b8e31e1f047545a", layer: "Core VPC", detail: "0 Inbound / 0 Outbound Isolation" },
+      { name: "AppEc2A (us-east-1a)", id: "i-01d4395b436c650b8", layer: "Core VPC", detail: "10.0.11.211 • eni-095c39138e59cfba3" },
+      { name: "AppEc2B (us-east-1b)", id: "i-02d506e67619d4f92", layer: "Core VPC", detail: "10.0.12.171 • Failover Target" },
+      { name: "SecOps Sensor EC2 (AZ-B)", id: "i-0f523647741bbb115", layer: "Core VPC", detail: "10.0.12.96 • eni-053766801a934fb03" },
+      { name: "Application Load Balancer", id: "depi-alb-public-prod-1467308128.us-east-1.elb.amazonaws.com", layer: "Core VPC", detail: "X-Origin-Verify [REDACTED] • Default 403" },
+      { name: "Multi-AZ Encrypted RDS MySQL", id: "depi-ent-rds-mysql.ccviiysyyq03.us-east-1.rds.amazonaws.com", layer: "Core VPC", detail: "10.0.21.209:3306 • Public: No" },
+      { name: "CloudFront Distribution ID", id: "E16RR6M1V2GLGW", layer: "Edge & Hybrid", detail: "d38gpvd42cn0kx.cloudfront.net" },
+      { name: "CloudFront Edge Domain", id: "d38gpvd42cn0kx.cloudfront.net", layer: "Edge & Hybrid", detail: "HSTS, CSP, DENY, nosniff + OAC" },
+      { name: "Private S3 Static Origin", id: "depi-edge-static-946656175124", layer: "Edge & Hybrid", detail: "Direct 403 • CF Hit 200 OK" },
+      { name: "AWS WAFv2 Web ACL (Global)", id: "arn:aws:wafv2:us-east-1:946656175124:global/webacl/depi-waf-acl-edge-prod/fbf5b72d-5557-47da-9a1d-8e5e17ae3f4b", layer: "Edge & Hybrid", detail: "6 Managed Rules + 100/5m Rate Limit" },
+      { name: "WAF CloudWatch Log Group", id: "aws-waf-logs-depi-edge-prod", layer: "Edge & Hybrid", detail: "Edge Attack Audit Logging" },
+      { name: "Route 53 Health Check", id: "eda2199c-6776-5102-0201-221d5d655d99", layer: "Edge & Hybrid", detail: "HTTPS /health • Healthy (4 Regions)" },
+      { name: "Partner Peer VPC", id: "vpc-02be389490b652e8b", layer: "Edge & Hybrid", detail: "10.1.0.0/16 Partner Network" },
+      { name: "VPC Peering Connection", id: "pcx-0dff58b80a81f011e", layer: "Edge & Hybrid", detail: "Active Core ↔ Partner Link" },
+      { name: "AWS Transit Gateway Hub", id: "tgw-08127ac4228b8e67d", layer: "Edge & Hybrid", detail: "Hub-and-Spoke Hybrid Transit" },
+      { name: "Site-to-Site IPsec VPN", id: "vpn-00af7eceb57adda70", layer: "Edge & Hybrid", detail: "On-Prem HQ 192.168.0.0/16" },
+      { name: "AWS Client VPN Endpoint", id: "cvpn-endpoint-0d02c6eba7e6fe64f", layer: "Edge & Hybrid", detail: "172.16.0.0/22 • Mutual-TLS" },
+      { name: "SOC Flow Logs S3 Bucket", id: "depi-soc-logs-946656175124", layer: "SOC & IR", detail: "Athena depi_soc_db.vpc_flow_logs" },
+      { name: "VPC Flow Log (S3 Archival)", id: "fl-049f520a450e78a7e", layer: "SOC & IR", detail: "ALL Traffic • 60s Aggregation" },
+      { name: "VPC Flow Log (CloudWatch)", id: "fl-045bb608db9d10558", layer: "SOC & IR", detail: "/depi/vpc/flow-logs" },
+      { name: "CloudWatch Security Alarm", id: "depi-soc-rejected-traffic-alarm", layer: "SOC & IR", detail: "Triggered ALARM (4.0 >= 1.0)" },
+      { name: "Traffic Mirror Target", id: "tmt-0e83ef643107f917e", layer: "SOC & IR", detail: "Sensor ENI eni-053766801a934fb03" },
+      { name: "Traffic Mirror Filter", id: "tmf-0bc4f95d72f16dcec", layer: "SOC & IR", detail: "HTTP 80 In + MySQL 3306 Out" },
+      { name: "Traffic Mirror Session", id: "tms-0eb3d11de06823091", layer: "SOC & IR", detail: "AppEc2A → Sensor • VXLAN VNI 100" },
+      { name: "AppEc2A Forensic Root Volume", id: "vol-025250a2dd58d2971", layer: "SOC & IR", detail: "Source Disk for INC-2026-001" },
+      { name: "Encrypted EBS Forensic Snapshot", id: "snap-05325b5d905ed9778", layer: "SOC & IR", detail: "Completed 100% • Encrypted: True" }
+    ];
+
+    const AUDIT_CHECKS = [
+      "CloudFormation", "Running EC2s", "RDS Instances", "NAT Gateways", "Elastic IPs",
+      "Load Balancers", "VPC Endpoints", "Transit Gateways", "Client VPNs", "S2S VPNs",
+      "EBS Snapshots", "CloudFront Dists", "WAF WebACLs", "Route 53 HCs", "S3 Buckets"
+    ];
+
+    /* -------------------------------------------------------------------------
+       3. STATE & PROCEDURAL WEB AUDIO FX (ZERO EXTERNAL DEPENDENCIES)
+       ------------------------------------------------------------------------- */
+    let scene, camera, renderer, raycaster, mouseNDC;
+    let sculptureMap = {}, pickMeshes = [], animSpinners = [];
+    let activeFlowGroup = null, activePackets = [], activeShockwaves = [];
+    let selectionReticle = null, quarantineCage = null, cageActive = false, cageDropY = 6;
+    let hoveredNodeId = null, selectedNodeId = "cloudfront";
+    let currentScenario = "normal", autoTourTimer = null, mttrTimer = null, wsTimer = null;
+    let wsPaused = false, wsFilter = "ALL", liveBlocksCount = 0;
+    let audioEnabled = false, audioCtx = null;
+    let currentAthenaQ = 1, currentAthenaFilter = "All", athenaSortCol = null, athenaSortAsc = false;
+    let currentInvLayer = "ALL", teardownTimer = null, irModalTimer = null;
+
+    const CAM_PRESETS = {
+      overview: { target: [2.4, 1.3, -1.0],  radius: 47.5, theta: 0.14,  phi: 1.03 },
+      edge:     { target: [1.5, 5.4, -13.5], radius: 27.0, theta: 0.05,  phi: 1.14 },
+      core:     { target: [0.2, 1.2, 2.3],   radius: 25.0, theta: 0.14,  phi: 1.02 },
+      hybrid:   { target: [-17.5, 1.2, 2.5], radius: 20.0, theta: -0.64, phi: 1.06 },
+      soc:      { target: [17.0, 1.2, 2.8],  radius: 20.0, theta: 0.64,  phi: 1.06 }
+    };
+
+    const camState = {
+      target: null,
+      goalTarget: null,
+      spherical: { radius: 47.5, theta: 0.14, phi: 1.03 },
+      goalSpherical: { radius: 47.5, theta: 0.14, phi: 1.03 },
+      dragging: false,
+      rightDrag: false,
+      lastX: 0,
+      lastY: 0,
+      dragDist: 0,
+      autoOrbit: false,
+      pinchDist: 0
+    };
+
+    function playFx(type) {
+      if (!audioEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        if (type === "block") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(340, now);
+          osc.frequency.exponentialRampToValueAtTime(95, now + 0.18);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+          osc.start(now); osc.stop(now + 0.2);
+        } else if (type === "alarm") {
+          osc.type = "square";
+          osc.frequency.setValueAtTime(620, now);
+          osc.frequency.setValueAtTime(440, now + 0.12);
+          osc.frequency.setValueAtTime(620, now + 0.24);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.start(now); osc.stop(now + 0.4);
+        } else {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(680, now);
+          osc.frequency.exponentialRampToValueAtTime(960, now + 0.09);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          osc.start(now); osc.stop(now + 0.11);
+        }
+      } catch (e) { /* audio optional */ }
+    }
+
+    function toggleAudioFx() {
+      audioEnabled = !audioEnabled;
+      const btn = document.getElementById("btn-audio");
+      btn.textContent = audioEnabled ? "Audio FX: ON" : "Audio FX: OFF";
+      btn.classList.toggle("accent-cyan", audioEnabled);
+      if (audioEnabled) playFx("click");
+      showToast(audioEnabled ? "Procedural Web Audio FX Enabled" : "Audio FX Muted");
+    }
+
+    function syncHudOffsets() {
+      const topEl = document.getElementById("hud-top");
+      const botEl = document.getElementById("hud-bottom");
+      const root = document.documentElement;
+      if (topEl) {
+        const topBottom = Math.ceil(topEl.getBoundingClientRect().bottom + 10);
+        root.style.setProperty("--hud-top-offset", topBottom + "px");
+      }
+      if (botEl) {
+        const botHeight = Math.ceil(botEl.getBoundingClientRect().height + 22);
+        root.style.setProperty("--hud-bottom-offset", botHeight + "px");
+      }
+    }
+
+    function showToast(msg) {
+      const wrap = document.getElementById("toast-wrap");
+      const t = document.createElement("div");
+      t.className = "toast";
+      t.textContent = msg;
+      wrap.appendChild(t);
+      setTimeout(() => {
+        t.style.opacity = "0";
+        t.style.transition = "opacity 0.25s ease";
+        setTimeout(() => t.remove(), 260);
+      }, 2200);
+    }
+
+    function copyText(str, msg) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = str;
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(msg || "Copied to clipboard");
+      } catch (e) {
+        showToast("Copy blocked by browser");
+      }
+    }
+
+    /* -------------------------------------------------------------------------
+       4. HIGH-DPI OFFICIAL AWS VECTOR BADGE GENERATOR (CANVASTEXTURE)
+       ------------------------------------------------------------------------- */
+    function drawAwsVectorIcon(ctx, type, cx, cy, s, strokeCol) {
+      ctx.save();
+      ctx.strokeStyle = strokeCol;
+      ctx.fillStyle = strokeCol;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      if (type === "ec2" || type === "sensor") {
+        ctx.strokeRect(cx - s * 0.48, cy - s * 0.48, s * 0.96, s * 0.96);
+        ctx.strokeRect(cx - s * 0.24, cy - s * 0.24, s * 0.48, s * 0.48);
+        for (let i = -1; i <= 1; i++) {
+          const o = i * s * 0.28;
+          ctx.beginPath(); ctx.moveTo(cx + o, cy - s * 0.48); ctx.lineTo(cx + o, cy - s * 0.72); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx + o, cy + s * 0.48); ctx.lineTo(cx + o, cy + s * 0.72); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx - s * 0.48, cy + o); ctx.lineTo(cx - s * 0.72, cy + o); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx + s * 0.48, cy + o); ctx.lineTo(cx + s * 0.72, cy + o); ctx.stroke();
+        }
+      } else if (type === "rds") {
+        ctx.beginPath(); ctx.ellipse(cx, cy - s * 0.42, s * 0.52, s * 0.22, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.52, cy - s * 0.42); ctx.lineTo(cx - s * 0.52, cy + s * 0.42); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + s * 0.52, cy - s * 0.42); ctx.lineTo(cx + s * 0.52, cy + s * 0.42); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.42, s * 0.52, s * 0.22, 0, 0, Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(cx, cy, s * 0.52, s * 0.2, 0, 0, Math.PI); ctx.stroke();
+      } else if (type === "s3") {
+        ctx.beginPath();
+        ctx.moveTo(cx - s * 0.46, cy - s * 0.35);
+        ctx.lineTo(cx - s * 0.34, cy + s * 0.52);
+        ctx.lineTo(cx + s * 0.34, cy + s * 0.52);
+        ctx.lineTo(cx + s * 0.46, cy - s * 0.35);
+        ctx.closePath(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy - s * 0.35, s * 0.42, Math.PI, 0); ctx.stroke();
+      } else if (type === "waf") {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s * 0.68);
+        ctx.lineTo(cx + s * 0.56, cy - s * 0.36);
+        ctx.lineTo(cx + s * 0.48, cy + s * 0.28);
+        ctx.lineTo(cx, cy + s * 0.68);
+        ctx.lineTo(cx - s * 0.48, cy + s * 0.28);
+        ctx.lineTo(cx - s * 0.56, cy - s * 0.36);
+        ctx.closePath(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.35, cy); ctx.lineTo(cx + s * 0.35, cy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.4); ctx.lineTo(cx, cy + s * 0.4); ctx.stroke();
+      } else if (type === "r53") {
+        ctx.strokeRect(cx - s * 0.55, cy - s * 0.55, s * 1.1, s * 1.1);
+        ctx.font = "800 22px Inter, sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("53", cx, cy + 1);
+      } else if (type === "cf" || type === "globe") {
+        ctx.beginPath(); ctx.arc(cx, cy, s * 0.58, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(cx, cy, s * 0.26, s * 0.58, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.58, cy); ctx.lineTo(cx + s * 0.58, cy); ctx.stroke();
+      } else if (type === "alb" || type === "tgw") {
+        ctx.beginPath(); ctx.arc(cx, cy, s * 0.24, 0, Math.PI * 2); ctx.stroke();
+        for (let a = 0; a < 4; a++) {
+          const ang = a * Math.PI / 2 + Math.PI / 4;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * s * 0.24, cy + Math.sin(ang) * s * 0.24);
+          ctx.lineTo(cx + Math.cos(ang) * s * 0.64, cy + Math.sin(ang) * s * 0.64);
+          ctx.stroke();
+        }
+      } else if (type === "athena") {
+        ctx.beginPath(); ctx.arc(cx - s * 0.12, cy - s * 0.12, s * 0.42, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + s * 0.18, cy + s * 0.18); ctx.lineTo(cx + s * 0.58, cy + s * 0.58); ctx.stroke();
+      } else if (type === "cw") {
+        ctx.fillRect(cx - s * 0.48, cy + s * 0.05, s * 0.22, s * 0.45);
+        ctx.fillRect(cx - s * 0.11, cy - s * 0.35, s * 0.22, s * 0.85);
+        ctx.fillRect(cx + s * 0.26, cy - s * 0.12, s * 0.22, s * 0.62);
+      } else if (type === "ebs") {
+        ctx.strokeRect(cx - s * 0.5, cy - s * 0.45, s * 1.0, s * 0.9);
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.5, cy); ctx.lineTo(cx + s * 0.5, cy); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx + s * 0.22, cy - s * 0.22, 3, 0, Math.PI * 2); ctx.fill();
+      } else if (type === "peer") {
+        ctx.beginPath(); ctx.arc(cx - s * 0.24, cy, s * 0.34, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx + s * 0.24, cy, s * 0.34, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        ctx.strokeRect(cx - s * 0.44, cy - s * 0.1, s * 0.88, s * 0.58);
+        ctx.beginPath(); ctx.arc(cx, cy - s * 0.1, s * 0.28, Math.PI, 0); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function createAwsBadgeSprite(meta) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 420;
+      canvas.height = 96;
+      const ctx = canvas.getContext("2d");
+
+      // Sleek pill background
+      ctx.fillStyle = "rgba(6, 12, 26, 0.90)";
+      ctx.strokeStyle = meta.color;
+      ctx.lineWidth = 3;
+      const r = 18;
+      ctx.beginPath();
+      ctx.moveTo(r, 8); ctx.lineTo(412 - r, 8); ctx.quadraticCurveTo(412, 8, 412, 8 + r);
+      ctx.lineTo(412, 88 - r); ctx.quadraticCurveTo(412, 88, 412 - r, 88);
+      ctx.lineTo(r, 88); ctx.quadraticCurveTo(8, 88, 8, 88 - r);
+      ctx.lineTo(8, 8 + r); ctx.quadraticCurveTo(8, 8, r, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Official AWS colored icon square
+      ctx.fillStyle = meta.color;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(18, 18, 60, 60, 12);
+      } else {
+        ctx.rect(18, 18, 60, 60);
+      }
+      ctx.fill();
+
+      drawAwsVectorIcon(ctx, meta.icon, 48, 48, 22, "#ffffff");
+
+      // Crisp service label
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "700 24px Inter, Segoe UI, sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.fillText(meta.badge, 92, 48);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.minFilter = THREE.LinearFilter;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(4.1, 0.94, 1);
+      sprite.renderOrder = 10;
+      return sprite;
+    }
+
+    function buildFloorLabel(text, colorHex, x, y, z, w = 8.5) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 84;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = colorHex;
+      ctx.font = "800 32px JetBrains Mono, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, 256, 42);
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.72, depthWrite: false });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, w * (84 / 512)), mat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(x, y, z);
+      scene.add(plane);
+    }
+
+    /* -------------------------------------------------------------------------
+       5. ISOMETRIC GLASS HARDWARE + OFFICIAL AWS 3D SCULPTURES
+       ------------------------------------------------------------------------- */
+    function buildPedestal(hexColor, width = 2.5) {
+      const col = new THREE.Color(hexColor);
+      const grp = new THREE.Group();
+
+      // Obsidian beveled base
+      const baseGeo = new THREE.CylinderGeometry(width * 0.56, width * 0.64, 0.34, 8);
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x0b1224, metalness: 0.65, roughness: 0.32 });
+      const base = new THREE.Mesh(baseGeo, baseMat);
+      base.rotation.y = Math.PI / 8;
+      base.position.y = 0.17;
+      grp.add(base);
+
+      // Glowing neon AWS taxonomy rim
+      const rimGeo = new THREE.EdgesGeometry(baseGeo);
+      const rimMat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 });
+      const rim = new THREE.LineSegments(rimGeo, rimMat);
+      rim.rotation.y = Math.PI / 8;
+      rim.position.y = 0.17;
+      grp.add(rim);
+
+      // Subtle top glass plate
+      const topGeo = new THREE.CylinderGeometry(width * 0.5, width * 0.5, 0.06, 8);
+      const topMat = new THREE.MeshPhysicalMaterial({
+        color: col, emissive: col, emissiveIntensity: 0.25, transparent: true, opacity: 0.32, roughness: 0.15
+      });
+      const top = new THREE.Mesh(topGeo, topMat);
+      top.rotation.y = Math.PI / 8;
+      top.position.y = 0.36;
+      grp.add(top);
+
+      grp.userData.rimMat = rimMat;
+      grp.userData.topMat = topMat;
+      return grp;
+    }
+
+    function buildSculptureGeometry(id, meta) {
+      const col = new THREE.Color(meta.color);
+      const group = new THREE.Group();
+      const ped = buildPedestal(meta.color, id === "rds" ? 3.2 : 2.5);
+      group.add(ped);
+      group.userData.pedestal = ped;
+
+      const coreWrap = new THREE.Group();
+      coreWrap.position.y = 0.42;
+      group.add(coreWrap);
+      group.userData.coreWrap = coreWrap;
+
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: col, emissive: col, emissiveIntensity: 0.32,
+        transparent: true, opacity: 0.72, metalness: 0.2, roughness: 0.12
+      });
+      const solidMat = new THREE.MeshStandardMaterial({
+        color: col, emissive: col, emissiveIntensity: 0.45, metalness: 0.45, roughness: 0.28
+      });
+      const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.25 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.45, metalness: 0.7, roughness: 0.2 });
+
+      if (id === "appec2a" || id === "appec2b" || id === "sensor") {
+        // EC2 Orange Microchip inside beveled glass casing + 12 pins
+        const chip = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.78, 1.35), solidMat);
+        chip.position.y = 0.55;
+        coreWrap.add(chip);
+
+        const casing = new THREE.Mesh(new THREE.BoxGeometry(1.62, 1.0, 1.62), new THREE.MeshPhysicalMaterial({
+          color: 0xffedd5, transparent: true, opacity: 0.18, roughness: 0.08
+        }));
+        casing.position.y = 0.6;
+        coreWrap.add(casing);
+
+        const pinGeo = new THREE.BoxGeometry(0.1, 0.08, 0.28);
+        for (let i = -1; i <= 1; i++) {
+          [[-0.8, i * 0.38, 0], [0.8, i * 0.38, 0], [i * 0.38, -0.8, Math.PI / 2], [i * 0.38, 0.8, Math.PI / 2]].forEach(([px, pz, rot]) => {
+            const p = new THREE.Mesh(pinGeo, goldMat);
+            p.position.set(px, 0.34, pz);
+            p.rotation.y = rot;
+            coreWrap.add(p);
+          });
+        }
+
+        // Status LED / Sensor VXLAN radar ring
+        const ledCol = id === "sensor" ? 0xa855f7 : 0x22c55e;
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 14), new THREE.MeshBasicMaterial({ color: ledCol }));
+        led.position.set(0, 1.22, 0);
+        coreWrap.add(led);
+
+        if (id === "sensor") {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 32), new THREE.MeshBasicMaterial({ color: 0xa855f7 }));
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = 1.25;
+          coreWrap.add(ring);
+          animSpinners.push({ mesh: ring, axis: "z", speed: 0.025 });
+        }
+      } else if (id === "rds") {
+        // Twin Multi-AZ Royal Blue Translucent Cylinders + Sync Bridge + KMS Padlock
+        [-0.78, 0.78].forEach((ox) => {
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.45, 24), glassMat);
+          cyl.position.set(ox, 0.78, 0);
+          coreWrap.add(cyl);
+          [0.35, 0.78, 1.22].forEach((ry) => {
+            const band = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.03, 8, 28), new THREE.MeshBasicMaterial({ color: 0x93c5fd }));
+            band.rotation.x = Math.PI / 2;
+            band.position.set(ox, ry, 0);
+            coreWrap.add(band);
+          });
+        });
+        const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.56, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        bridge.rotation.z = Math.PI / 2;
+        bridge.position.y = 0.85;
+        coreWrap.add(bridge);
+        const lock = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.28), goldMat);
+        lock.position.set(0, 1.25, 0.45);
+        coreWrap.add(lock);
+      } else if (id === "waf") {
+        // Hexagonal Crimson Holographic Crystal Shield + Laser Grid
+        const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.78, 1.45, 6), glassMat);
+        shield.position.y = 0.85;
+        coreWrap.add(shield);
+        const wire = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.CylinderGeometry(1.06, 0.88, 1.55, 6)),
+          new THREE.LineBasicMaterial({ color: 0xff6b81 })
+        );
+        wire.position.y = 0.85;
+        coreWrap.add(wire);
+        animSpinners.push({ mesh: wire, axis: "y", speed: 0.014 });
+      } else if (id === "s3oac") {
+        // Official S3 Forest Green Bucket + Arching Handle + OAC Shield
+        const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.56, 1.35, 22), glassMat);
+        bucket.position.y = 0.72;
+        coreWrap.add(bucket);
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 10, 26, Math.PI), darkMetal);
+        handle.position.y = 1.35;
+        coreWrap.add(handle);
+        const oac = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), goldMat);
+        oac.position.set(0, 1.55, 0.55);
+        coreWrap.add(oac);
+        animSpinners.push({ mesh: oac, axis: "y", speed: 0.03 });
+      } else if (id === "cloudfront") {
+        // CloudFront Purple Crystal Core + Dual Orbital Edge Rings
+        const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.66, 1), glassMat);
+        orb.position.y = 0.95;
+        coreWrap.add(orb);
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.04, 10, 36), new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+        r1.position.y = 0.95; r1.rotation.x = Math.PI / 3;
+        coreWrap.add(r1);
+        const r2 = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.04, 10, 36), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
+        r2.position.y = 0.95; r2.rotation.y = Math.PI / 3;
+        coreWrap.add(r2);
+        animSpinners.push({ mesh: r1, axis: "z", speed: 0.022 }, { mesh: r2, axis: "x", speed: 0.018 });
+      } else if (id === "route53") {
+        // Highway Signpost with "53" Badge
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.25, 0.28), glassMat);
+        sign.position.y = 0.85;
+        coreWrap.add(sign);
+        const c = document.createElement("canvas"); c.width = 128; c.height = 128;
+        const cx = c.getContext("2d");
+        cx.fillStyle = "#ffffff"; cx.font = "900 72px Inter, sans-serif";
+        cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText("53", 64, 68);
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+        face.position.set(0, 0.85, 0.16);
+        coreWrap.add(face);
+      } else if (id === "internet") {
+        // Cyan Wireframe Globe
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.82, 16, 12), new THREE.MeshBasicMaterial({ color: 0x00f0ff, wireframe: true }));
+        globe.position.y = 0.95;
+        coreWrap.add(globe);
+        animSpinners.push({ mesh: globe, axis: "y", speed: 0.012 });
+      } else if (id === "alb") {
+        // Branching Load Balancer Disc
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.34, 24), glassMat);
+        disc.position.y = 0.55;
+        coreWrap.add(disc);
+        const hub = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+        hub.position.y = 0.88;
+        coreWrap.add(hub);
+        [-0.65, 0.65].forEach((ox) => {
+          const node = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), solidMat);
+          node.position.set(ox, 0.85, 0.55);
+          coreWrap.add(node);
+        });
+      } else if (id === "tgw") {
+        // Transit Gateway Octagonal Hub + 4 Radial Spokes
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.58, 8), glassMat);
+        hub.position.y = 0.65;
+        coreWrap.add(hub);
+        for (let i = 0; i < 4; i++) {
+          const a = i * Math.PI / 2;
+          const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.85), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+          spoke.position.set(Math.cos(a) * 0.85, 0.65, Math.sin(a) * 0.85);
+          spoke.rotation.y = -a + Math.PI / 2;
+          coreWrap.add(spoke);
+        }
+        animSpinners.push({ mesh: hub, axis: "y", speed: 0.016 });
+      } else if (id === "peering") {
+        // Interlocking Peering Torus Rings
+        const t1 = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.12, 12, 26), glassMat);
+        t1.position.set(-0.34, 0.85, 0);
+        const t2 = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.12, 12, 26), solidMat);
+        t2.position.set(0.34, 0.85, 0); t2.rotation.y = Math.PI / 2;
+        coreWrap.add(t1, t2);
+      } else if (id === "clientvpn") {
+        // Encrypted Tunnel Ring + Shield Core
+        const tunnel = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.14, 12, 28), glassMat);
+        tunnel.position.y = 0.9;
+        coreWrap.add(tunnel);
+        const key = new THREE.Mesh(new THREE.OctahedronGeometry(0.34), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+        key.position.y = 0.9;
+        coreWrap.add(key);
+        animSpinners.push({ mesh: key, axis: "y", speed: 0.028 });
+      } else if (id === "athena") {
+        // Stacked SQL Platters + Magnifying Lens
+        [0.32, 0.68, 1.04].forEach((y) => {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.18, 24), glassMat);
+          p.position.y = y;
+          coreWrap.add(p);
+        });
+        const lens = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.06, 10, 24), new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+        lens.position.set(0.45, 1.25, 0.45);
+        coreWrap.add(lens);
+      } else if (id === "alarm") {
+        // CloudWatch Magenta Telemetry Bars + Beacon Ring
+        [[-0.45, 0.55], [0, 1.15], [0.45, 0.82]].forEach(([x, h]) => {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, h, 0.32), solidMat);
+          bar.position.set(x, h / 2 + 0.15, 0);
+          coreWrap.add(bar);
+        });
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 32), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 1.32;
+        coreWrap.add(ring);
+        animSpinners.push({ mesh: ring, axis: "z", speed: 0.03 });
+      } else if (id === "snapshot") {
+        // Stacked EBS Forensic Volume + Golden Encryption Halo
+        [0.35, 0.82].forEach((y) => {
+          const vol = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.36, 1.15), glassMat);
+          vol.position.y = y;
+          coreWrap.add(vol);
+        });
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.05, 10, 30), goldMat);
+        halo.rotation.x = Math.PI / 2;
+        halo.position.y = 1.25;
+        coreWrap.add(halo);
+        animSpinners.push({ mesh: halo, axis: "z", speed: 0.022 });
+      } else {
+        // NAT Gateway & PrivateLink VPCE Twin Pillars
+        [-0.45, 0.45].forEach((x) => {
+          const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.15, 12), glassMat);
+          pil.position.set(x, 0.62, 0);
+          coreWrap.add(pil);
+        });
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 0.65), solidMat);
+        cap.position.y = 1.25;
+        coreWrap.add(cap);
+      }
+
+      // Floating Official AWS Vector Badge
+      const badge = createAwsBadgeSprite(meta);
+      badge.position.set(0, 2.75, 0);
+      group.add(badge);
+
+      return group;
+    }
+
+    function buildZonePlates() {
+      const makePlate = (x, y, z, w, d, colHex, opacity = 0.14) => {
+        const col = new THREE.Color(colHex);
+        const geo = new THREE.BoxGeometry(w, 0.18, d);
+        const mat = new THREE.MeshPhysicalMaterial({
+          color: col, emissive: col, emissiveIntensity: 0.15, transparent: true, opacity, roughness: 0.25
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.72 }));
+        edges.position.set(x, y, z);
+        scene.add(edges);
+      };
+
+      // Zone 1: Elevated Global Edge Perimeter
+      makePlate(0.5, 5.0, -13.5, 29.5, 5.2, 0x8C4FFF, 0.16);
+      buildFloorLabel("ZONE 1 • GLOBAL EDGE PERIMETER (CLOUDFRONT + WAFv2 + S3 OAC)", "#c4b5fd", 0.5, 5.12, -11.3, 14.5);
+
+      // Zone 2: Core Multi-AZ VPC (Official AWS VPC Green)
+      makePlate(0.5, 0.0, 2.2, 20.4, 15.2, 0x248814, 0.13);
+      buildFloorLabel("CORE MULTI-AZ VPC • 10.0.0.0/16 (vpc-0ccc252f51399d53d)", "#4ade80", 0.5, 0.12, -4.9, 13.5);
+
+      // AZ-A & AZ-B translucent subnet strips
+      makePlate(-4.4, 0.04, 2.6, 9.4, 13.0, 0x00A4A6, 0.08);
+      buildFloorLabel("AZ-A • us-east-1a", "#38bdf8", -4.4, 0.16, 8.7, 5.2);
+      makePlate(5.4, 0.04, 2.6, 9.4, 13.0, 0x00A4A6, 0.08);
+      buildFloorLabel("AZ-B • us-east-1b", "#38bdf8", 5.4, 0.16, 8.7, 5.2);
+
+      // Zone 3: Hybrid Connectivity Wing (Left)
+      makePlate(-17.5, 0.0, 2.5, 7.6, 14.6, 0x8C4FFF, 0.14);
+      buildFloorLabel("HYBRID TGW / VPN", "#d8b4fe", -17.5, 0.12, 9.2, 6.2);
+
+      // Zone 4: SOC & Forensics Plane (Right)
+      makePlate(17.5, 0.0, 2.5, 7.6, 14.6, 0xE7157B, 0.14);
+      buildFloorLabel("SOC & FORENSICS", "#f9a8d4", 17.5, 0.12, 9.2, 6.2);
+
+      // Support pillars for elevated Edge deck
+      const pilMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
+      [[-13, -15.5], [14, -15.5], [-13, -11.5], [14, -11.5]].forEach(([px, pz]) => {
+        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.0, 10), pilMat);
+        pil.position.set(px, 2.5, pz);
+        scene.add(pil);
+      });
+    }
+
+    function buildQuarantineCage() {
+      const grp = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.9 });
+      const size = 2.4, h = 2.6;
+
+      // Vertical laser bars
+      for (let i = -2; i <= 2; i++) {
+        const o = i * (size / 4);
+        [[o, size / 2], [o, -size / 2], [size / 2, o], [-size / 2, o]].forEach(([bx, bz]) => {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, h, 8), mat);
+          bar.position.set(bx, h / 2, bz);
+          grp.add(bar);
+        });
+      }
+      // Top & bottom crimson rings
+      [0.12, h].forEach((y) => {
+        const sq = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(size, 0.06, size)),
+          new THREE.LineBasicMaterial({ color: 0xff4444 })
+        );
+        sq.position.y = y;
+        grp.add(sq);
+      });
+
+      const ap = NODE_META.appec2a.pos;
+      grp.position.set(ap[0], ap[1] + 6.5, ap[2]);
+      grp.visible = false;
+      scene.add(grp);
+      quarantineCage = grp;
+    }
+
+    function init3D() {
+      const container = document.getElementById("webgl-container");
+      const fallback = document.getElementById("webgl-fallback");
+      if (typeof THREE === "undefined" || !container) {
+        if (fallback) fallback.style.display = "flex";
+        return false;
+      }
+
+      try {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x040814);
+        scene.fog = new THREE.FogExp2(0x040814, 0.0076);
+
+        camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 260);
+        camState.target = new THREE.Vector3(2.4, 1.3, -1.0);
+        camState.goalTarget = new THREE.Vector3(2.4, 1.3, -1.0);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        container.appendChild(renderer.domElement);
+
+        raycaster = new THREE.Raycaster();
+        mouseNDC = new THREE.Vector2();
+
+        // Tactical Lighting Rig
+        scene.add(new THREE.AmbientLight(0x94a3b8, 0.85));
+        const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.15);
+        keyLight.position.set(16, 32, 22);
+        scene.add(keyLight);
+
+        const rimCyan = new THREE.PointLight(0x00f0ff, 1.2, 65);
+        rimCyan.position.set(-18, 14, -12);
+        scene.add(rimCyan);
+
+        const rimPurple = new THREE.PointLight(0xa855f7, 1.0, 65);
+        rimPurple.position.set(20, 14, 14);
+        scene.add(rimPurple);
+
+        // Tactical Floor Grid & Ambient Cyber Dust
+        const grid = new THREE.GridHelper(90, 45, 0x1e3a5f, 0x0c1930);
+        grid.position.y = -0.15;
+        scene.add(grid);
+
+        const dustGeo = new THREE.BufferGeometry();
+        const dustPts = [];
+        for (let i = 0; i < 240; i++) {
+          dustPts.push((Math.random() - 0.5) * 85, Math.random() * 24 - 1, (Math.random() - 0.5) * 75);
+        }
+        dustGeo.setAttribute("position", new THREE.Float32BufferAttribute(dustPts, 3));
+        const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.18, transparent: true, opacity: 0.45 }));
+        scene.add(dust);
+        animSpinners.push({ mesh: dust, axis: "y", speed: 0.0005 });
+
+        // Build Zone Plates & All 18 AWS Sculptures
+        buildZonePlates();
+        Object.keys(NODE_META).forEach((id) => {
+          const meta = NODE_META[id];
+          const grp = buildSculptureGeometry(id, meta);
+          grp.position.set(meta.pos[0], meta.pos[1], meta.pos[2]);
+          grp.userData.baseY = meta.pos[1];
+          grp.userData.nodeId = id;
+          grp.traverse((child) => {
+            if (child.isMesh) {
+              child.userData.nodeId = id;
+              pickMeshes.push(child);
+            }
+          });
+          scene.add(grp);
+          sculptureMap[id] = grp;
+        });
+
+        // Holographic Selection Reticle
+        selectionReticle = new THREE.Mesh(
+          new THREE.RingGeometry(1.65, 1.92, 32),
+          new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        );
+        selectionReticle.rotation.x = -Math.PI / 2;
+        scene.add(selectionReticle);
+
+        buildQuarantineCage();
+        activeFlowGroup = new THREE.Group();
+        scene.add(activeFlowGroup);
+
+        attachControls(renderer.domElement);
+        selectNode("cloudfront");
+
+        window.addEventListener("resize", () => {
+          syncHudOffsets();
+          if (!camera || !renderer) return;
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        return true;
+      } catch (e) {
+        if (fallback) fallback.style.display = "flex";
+        return false;
+      }
+    }
+
+    /* -------------------------------------------------------------------------
+       6. 360° ORBIT CONTROLS, TOUCH PINCH-ZOOM & 3D RAYCASTING
+       ------------------------------------------------------------------------- */
+    function attachControls(dom) {
+      dom.addEventListener("contextmenu", (e) => e.preventDefault());
+
+      dom.addEventListener("mousedown", (e) => {
+        camState.dragging = true;
+        camState.rightDrag = (e.button === 2);
+        camState.lastX = e.clientX;
+        camState.lastY = e.clientY;
+        camState.dragDist = 0;
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (camState.dragging) {
+          const dx = e.clientX - camState.lastX;
+          const dy = e.clientY - camState.lastY;
+          camState.lastX = e.clientX;
+          camState.lastY = e.clientY;
+          camState.dragDist += Math.hypot(dx, dy);
+
+          if (camState.rightDrag) {
+            const panScale = camState.goalSpherical.radius * 0.0014;
+            camState.goalTarget.x -= dx * panScale * Math.cos(camState.spherical.theta);
+            camState.goalTarget.z -= dy * panScale;
+          } else {
+            camState.goalSpherical.theta -= dx * 0.0065;
+            camState.goalSpherical.phi = Math.max(0.28, Math.min(1.42, camState.goalSpherical.phi - dy * 0.0055));
+          }
+          return;
+        }
+        // Hover raycast
+        if (!raycaster || !camera) return;
+        mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouseNDC, camera);
+        const hits = raycaster.intersectObjects(pickMeshes, false);
+        hoveredNodeId = hits.length > 0 ? hits[0].object.userData.nodeId : null;
+        dom.style.cursor = hoveredNodeId ? "pointer" : "grab";
+      });
+
+      window.addEventListener("mouseup", (e) => {
+        if (camState.dragging && camState.dragDist < 6 && e.target === dom && raycaster && camera) {
+          mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+          mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+          raycaster.setFromCamera(mouseNDC, camera);
+          const hits = raycaster.intersectObjects(pickMeshes, false);
+          if (hits.length > 0) {
+            selectNode(hits[0].object.userData.nodeId);
+            playFx("click");
+          }
+        }
+        camState.dragging = false;
+      });
+
+      dom.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        camState.goalSpherical.radius = Math.max(11, Math.min(72, camState.goalSpherical.radius + e.deltaY * 0.025));
+      }, { passive: false });
+
+      // Touch Orbit & Pinch-to-Zoom
+      dom.addEventListener("touchstart", (e) => {
+        if (e.touches.length === 1) {
+          camState.dragging = true;
+          camState.lastX = e.touches[0].clientX;
+          camState.lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          camState.pinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+        }
+      }, { passive: true });
+
+      dom.addEventListener("touchmove", (e) => {
+        if (e.touches.length === 1 && camState.dragging) {
+          const dx = e.touches[0].clientX - camState.lastX;
+          const dy = e.touches[0].clientY - camState.lastY;
+          camState.lastX = e.touches[0].clientX;
+          camState.lastY = e.touches[0].clientY;
+          camState.goalSpherical.theta -= dx * 0.007;
+          camState.goalSpherical.phi = Math.max(0.3, Math.min(1.4, camState.goalSpherical.phi - dy * 0.006));
+        } else if (e.touches.length === 2) {
+          const d = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          camState.goalSpherical.radius = Math.max(12, Math.min(72, camState.goalSpherical.radius - (d - camState.pinchDist) * 0.08));
+          camState.pinchDist = d;
+        }
+      }, { passive: true });
+
+      dom.addEventListener("touchend", () => { camState.dragging = false; });
+    }
+
+    function flyToPreset(key) {
+      const p = CAM_PRESETS[key];
+      if (!p || !camState.goalTarget) return;
+      camState.goalTarget.set(p.target[0], p.target[1], p.target[2]);
+      camState.goalSpherical.radius = p.radius;
+      camState.goalSpherical.theta = p.theta;
+      camState.goalSpherical.phi = p.phi;
+      document.querySelectorAll(".cam-btn[data-cam]").forEach((b) => b.classList.toggle("active", b.dataset.cam === key));
+    }
+
+    function focusSelectedNode() {
+      const meta = NODE_META[selectedNodeId];
+      if (!meta || !camState.goalTarget) return;
+      camState.goalTarget.set(meta.pos[0], meta.pos[1] + 1.0, meta.pos[2]);
+      camState.goalSpherical.radius = 15.5;
+      camState.goalSpherical.phi = 1.02;
+      playFx("click");
+    }
+
+    function toggleAutoOrbit() {
+      camState.autoOrbit = !camState.autoOrbit;
+      const btn = document.getElementById("btn-auto-orbit");
+      btn.textContent = camState.autoOrbit ? "Auto-Orbit: ON" : "Auto-Orbit: OFF";
+      btn.classList.toggle("active", camState.autoOrbit);
+    }
+
+    /* -------------------------------------------------------------------------
+       7. 3D FIBER-OPTIC PACKET STREAMS, COMETARY TRAILS & SHOCKWAVES
+       ------------------------------------------------------------------------- */
+    function clearFlows() {
+      if (!activeFlowGroup) return;
+      while (activeFlowGroup.children.length > 0) {
+        const c = activeFlowGroup.children[0];
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+        activeFlowGroup.remove(c);
+      }
+      activePackets = [];
+    }
+
+    function spawnShockwave(pos, colorHex = 0xef4444) {
+      if (!scene) return;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.35, 0.62, 28),
+        new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+      );
+      ring.position.set(pos.x, pos.y + 0.9, pos.z);
+      ring.rotation.x = -Math.PI / 2;
+      scene.add(ring);
+      activeShockwaves.push({ mesh: ring, scale: 1.0, opacity: 0.92 });
+    }
+
+    function addFiberFlow(f, oneShot = false) {
+      if (!activeFlowGroup || !NODE_META[f.from] || !NODE_META[f.to]) return;
+      const p1 = NODE_META[f.from].pos;
+      const p2 = NODE_META[f.to].pos;
+      const v1 = new THREE.Vector3(p1[0], p1[1] + 1.15, p1[2]);
+      const v2 = new THREE.Vector3(p2[0], p2[1] + 1.15, p2[2]);
+      const mid = v1.clone().add(v2).multiplyScalar(0.5);
+      mid.y += f.arc || 2.3;
+
+      const curve = new THREE.QuadraticBezierCurve3(v1, mid, v2);
+      if (!oneShot) {
+        const tube = new THREE.Mesh(
+          new THREE.TubeGeometry(curve, 28, 0.045, 6, false),
+          new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: 0.34 })
+        );
+        activeFlowGroup.add(tube);
+      }
+
+      const count = oneShot ? 1 : 2;
+      for (let i = 0; i < count; i++) {
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(oneShot ? 0.30 : 0.22, 12, 12),
+          new THREE.MeshBasicMaterial({ color: f.color })
+        );
+        const trail = [];
+        for (let t = 1; t <= 3; t++) {
+          const tm = new THREE.Mesh(
+            new THREE.SphereGeometry((oneShot ? 0.26 : 0.18) * (1 - t * 0.22), 8, 8),
+            new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: 0.55 - t * 0.14 })
+          );
+          activeFlowGroup.add(tm);
+          trail.push(tm);
+        }
+        activeFlowGroup.add(head);
+        activePackets.push({
+          curve,
+          head,
+          trail,
+          t: oneShot ? 0 : i * 0.5,
+          speed: f.speed || 0.45,
+          color: f.color,
+          blockAtEnd: !!f.blockAtEnd,
+          endPos: v2,
+          oneShot
+        });
+      }
+    }
+
+    function setScenario(key, silent = false) {
+      currentScenario = key;
+      const sc = SCENARIOS[key];
+      if (!sc) return;
+
+      document.querySelectorAll(".sc-btn").forEach((b) => {
+        b.classList.remove("active", "active-red", "active-emerald", "active-violet", "active-amber");
+        if (b.dataset.sc === key) b.classList.add(sc.btnClass);
+      });
+      document.getElementById("scenario-desc").innerHTML = sc.desc;
+
+      clearFlows();
+      sc.flows.forEach((f) => addFiberFlow(f, false));
+
+      // Handle 3D Crimson Laser Quarantine Cage & MTTR Stopwatch
+      const mttrPill = document.getElementById("mttr-pill");
+      if (mttrTimer) { clearInterval(mttrTimer); mttrTimer = null; }
+
+      if (key === "ir") {
+        cageActive = true;
+        cageDropY = 6.5;
+        if (quarantineCage) quarantineCage.visible = true;
+        mttrPill.style.display = "inline-flex";
+        let elapsed = 0;
+        document.getElementById("mttr-clock").textContent = "0.00s";
+        mttrTimer = setInterval(() => {
+          elapsed = Math.min(3.0, elapsed + 0.08);
+          document.getElementById("mttr-clock").textContent = elapsed.toFixed(2) + "s";
+          if (elapsed >= 3.0) clearInterval(mttrTimer);
+        }, 70);
+        if (!silent) playFx("alarm");
+        selectNode("appec2a");
+      } else {
+        cageActive = false;
+        if (quarantineCage) quarantineCage.visible = false;
+        mttrPill.style.display = "none";
+        if (!silent) playFx("click");
+      }
+
+      if (!silent) flyToPreset(sc.cam);
+      sc.logs.forEach(([tag, msg]) => pushWsLog(tag, msg));
+    }
+
+    function fireLiveProbe(kind) {
+      if (kind === "sqli") {
+        addFiberFlow({ from: "internet", to: "waf", color: 0xef4444, speed: 1.05, blockAtEnd: true, arc: 3.0 }, true);
+        pushWsLog("WAF", "LIVE PROBE BLOCKED [403] SQLi ?id=1' OR '1'='1 → AWSManagedRulesSQLiRuleSet");
+      } else if (kind === "xss") {
+        addFiberFlow({ from: "internet", to: "waf", color: 0xf43f5e, speed: 1.05, blockAtEnd: true, arc: 4.2 }, true);
+        pushWsLog("WAF", "LIVE PROBE BLOCKED [403] XSS Payload → AWSManagedRulesCommonRuleSet");
+      } else if (kind === "flood") {
+        for (let i = 0; i < 8; i++) {
+          setTimeout(() => {
+            addFiberFlow({ from: "internet", to: "waf", color: 0xef4444, speed: 1.25, blockAtEnd: true, arc: 2.0 + (i % 3) }, true);
+          }, i * 85);
+        }
+        pushWsLog("WAF", "HTTP FLOOD x8 DETECTED (>100/5m) → 100% DROPPED 403 AT EDGE POP");
+      } else if (kind === "rds") {
+        addFiberFlow({ from: "sensor", to: "rds", color: 0xef4444, speed: 0.95, blockAtEnd: true, arc: 2.6 }, true);
+        pushWsLog("FLOW", "LATERAL MOVEMENT PROBE: SensorEc2 (10.0.12.96) → RDS:3306 TIMEOUT (sg-054124abee8835402)");
+      } else if (kind === "quarantine") {
+        setScenario("ir");
+        showToast("Slammed 3D Crimson Quarantine Cage onto AppEc2A (0 In / 0 Out)");
+      }
+    }
+
+    function toggleAutoTour() {
+      const btn = document.getElementById("btn-autotour");
+      if (autoTourTimer) {
+        clearInterval(autoTourTimer);
+        autoTourTimer = null;
+        btn.textContent = "▶ Cinematic Auto-Tour";
+        showToast("Auto-Tour Stopped");
+        return;
+      }
+      const order = ["normal", "edge", "microseg", "mirror", "ir", "hybrid"];
+      let idx = order.indexOf(currentScenario);
+      btn.textContent = "■ Stop Auto-Tour";
+      showToast("Cinematic Auto-Tour Active");
+      autoTourTimer = setInterval(() => {
+        idx = (idx + 1) % order.length;
+        setScenario(order[idx]);
+      }, 6500);
+    }
+
+    /* -------------------------------------------------------------------------
+       8. ANIMATION LOOP (60 FPS DAMPED CAMERA + HOVER + PACKETS + CAGE + RINGS)
+       ------------------------------------------------------------------------- */
+    function animate() {
+      requestAnimationFrame(animate);
+      if (!renderer || !scene || !camera) return;
+      const now = performance.now() * 0.001;
+
+      if (camState.autoOrbit && !camState.dragging) {
+        camState.goalSpherical.theta += 0.0032;
+      }
+
+      // Smooth damped camera interpolation
+      camState.target.lerp(camState.goalTarget, 0.075);
+      camState.spherical.radius += (camState.goalSpherical.radius - camState.spherical.radius) * 0.08;
+      camState.spherical.theta  += (camState.goalSpherical.theta  - camState.spherical.theta)  * 0.08;
+      camState.spherical.phi    += (camState.goalSpherical.phi    - camState.spherical.phi)    * 0.08;
+
+      const r = camState.spherical.radius;
+      const sinP = Math.sin(camState.spherical.phi);
+      camera.position.set(
+        camState.target.x + r * sinP * Math.sin(camState.spherical.theta),
+        camState.target.y + r * Math.cos(camState.spherical.phi),
+        camState.target.z + r * sinP * Math.cos(camState.spherical.theta)
+      );
+      camera.lookAt(camState.target);
+
+      // Spinners
+      animSpinners.forEach((s) => { s.mesh.rotation[s.axis] += s.speed; });
+
+      // Smooth 3D hover levitation & pedestal glow
+      Object.keys(sculptureMap).forEach((id) => {
+        const g = sculptureMap[id];
+        const targetY = g.userData.baseY + (hoveredNodeId === id ? 0.42 : 0) + (selectedNodeId === id ? Math.sin(now * 3) * 0.07 : 0);
+        g.position.y += (targetY - g.position.y) * 0.14;
+        if (g.userData.pedestal && g.userData.pedestal.userData.topMat) {
+          g.userData.pedestal.userData.topMat.emissiveIntensity = (hoveredNodeId === id || selectedNodeId === id) ? 0.65 : 0.22;
+        }
+      });
+
+      // Selection Reticle animation
+      if (selectionReticle && sculptureMap[selectedNodeId]) {
+        const p = sculptureMap[selectedNodeId].position;
+        selectionReticle.position.set(p.x, NODE_META[selectedNodeId].pos[1] + 0.08, p.z);
+        selectionReticle.rotation.z += 0.015;
+      }
+
+      // Crimson Quarantine Cage Slam Drop
+      if (cageActive && quarantineCage) {
+        const ap = NODE_META.appec2a.pos;
+        if (cageDropY > 0.05) {
+          cageDropY *= 0.84;
+          if (cageDropY <= 0.08) {
+            cageDropY = 0;
+            spawnShockwave(new THREE.Vector3(ap[0], ap[1], ap[2]), 0xef4444);
+          }
+        }
+        quarantineCage.position.set(ap[0], ap[1] + cageDropY, ap[2]);
+      }
+
+      // Packet Streams & Cometary Light Trails
+      for (let i = activePackets.length - 1; i >= 0; i--) {
+        const p = activePackets[i];
+        p.t += p.speed * 0.014;
+        if (p.t >= 1.0) {
+          if (p.blockAtEnd) {
+            spawnShockwave(p.endPos, p.color);
+            liveBlocksCount++;
+            document.getElementById("kpi-live-blocks").textContent = liveBlocksCount;
+            if (p.oneShot) playFx("block");
+          }
+          if (p.oneShot) {
+            activeFlowGroup.remove(p.head);
+            p.head.geometry.dispose(); p.head.material.dispose();
+            p.trail.forEach((tm) => { activeFlowGroup.remove(tm); tm.geometry.dispose(); tm.material.dispose(); });
+            activePackets.splice(i, 1);
+            continue;
+          } else {
+            p.t = 0;
+          }
+        }
+        const pos = p.curve.getPoint(Math.min(1, p.t));
+        p.head.position.copy(pos);
+        p.trail.forEach((tm, idx) => {
+          const tt = Math.max(0, p.t - (idx + 1) * 0.032);
+          tm.position.copy(p.curve.getPoint(tt));
+        });
+      }
+
+      // Expanding Block Shockwaves
+      for (let i = activeShockwaves.length - 1; i >= 0; i--) {
+        const sw = activeShockwaves[i];
+        sw.scale += 0.14;
+        sw.opacity -= 0.034;
+        sw.mesh.scale.set(sw.scale, sw.scale, 1);
+        sw.mesh.material.opacity = Math.max(0, sw.opacity);
+        if (sw.opacity <= 0) {
+          scene.remove(sw.mesh);
+          sw.mesh.geometry.dispose();
+          sw.mesh.material.dispose();
+          activeShockwaves.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    /* -------------------------------------------------------------------------
+       9. INSPECTOR, SIMULATED WEBSOCKET STREAM & HUD CONTROLS
+       ------------------------------------------------------------------------- */
+    function selectNode(id) {
+      const m = NODE_META[id];
+      if (!m) return;
+      selectedNodeId = id;
+      document.getElementById("insp-title").textContent = m.title;
+      document.getElementById("insp-sub").textContent = m.sub;
+      document.getElementById("insp-id").textContent = m.id;
+      document.getElementById("insp-net").textContent = m.net;
+      document.getElementById("insp-ctrl").textContent = m.ctrl;
+      document.getElementById("insp-ev").textContent = m.ev;
+      const catEl = document.getElementById("insp-cat");
+      catEl.textContent = m.cat;
+      catEl.style.borderColor = m.color;
+      catEl.style.color = "#ffffff";
+      catEl.style.background = m.color + "33";
+    }
+
+    function copyInspectorId() {
+      const txt = document.getElementById("insp-id").textContent;
+      copyText(txt, "Copied AWS ID: " + txt.slice(0, 32));
+    }
+
+    function toggleCollapse(cardId, btn) {
+      const card = document.getElementById(cardId);
+      const isCol = card.classList.toggle("collapsed");
+      btn.textContent = isCol ? "+" : "—";
+    }
+
+    function toggleHudVisibility() {
+      const hidden = document.body.classList.toggle("hud-hidden");
+      document.getElementById("btn-hud-toggle").textContent = hidden ? "Show HUD" : "Hide HUD";
+    }
+
+    function pushWsLog(tag, message) {
+      if (wsPaused) return;
+      const stream = document.getElementById("ws-stream");
+      if (!stream) return;
+      const d = new Date();
+      const ts = d.toTimeString().split(" ")[0];
+      const line = document.createElement("div");
+      line.className = "ws-line ws-" + tag;
+      line.dataset.tag = tag;
+      const tagColor = { WAF: "#f87171", FLOW: "#4ade80", VXLAN: "#d8b4fe", IR: "#fb7185", HYBRID: "#fbbf24", SYS: "#38bdf8" }[tag] || "#94a3b8";
+      line.innerHTML = `<span style="color:#64748b;">${ts}</span> <strong style="color:${tagColor};">[${tag}]</strong> <span style="color:#e2e8f0;">${message}</span>`;
+      if (wsFilter !== "ALL" && wsFilter !== tag) line.style.display = "none";
+      stream.appendChild(line);
+      while (stream.children.length > 65) stream.removeChild(stream.firstChild);
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function toggleWsPause() {
+      wsPaused = !wsPaused;
+      document.getElementById("btn-ws-pause").textContent = wsPaused ? "Resume" : "Pause";
+    }
+
+    function clearWsStream() {
+      document.getElementById("ws-stream").innerHTML = "";
+    }
+
+    function setWsFilter(tag, btn) {
+      wsFilter = tag;
+      document.querySelectorAll("#ws-filter-bar .ws-pill").forEach((b) => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      document.querySelectorAll("#ws-stream .ws-line").forEach((el) => {
+        el.style.display = (tag === "ALL" || el.dataset.tag === tag) ? "block" : "none";
+      });
+    }
+
+    function startWsHeartbeat() {
+      wsTimer = setInterval(() => {
+        if (wsPaused) return;
+        const sc = SCENARIOS[currentScenario];
+        if (!sc || !sc.logs.length) return;
+        const pick = sc.logs[Math.floor(Math.random() * sc.logs.length)];
+        pushWsLog(pick[0], pick[1]);
+      }, 2800);
+    }
+
+    /* -------------------------------------------------------------------------
+       10. MODALS: ATHENA SQL LAB, IR PLAYBOOK & DOMAINS/INVENTORY/TEARDOWN
+       ------------------------------------------------------------------------- */
+    function openModal(id) {
+      document.getElementById(id).classList.add("open");
+      playFx("click");
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+    function backdropClose(e, id) {
+      if (e.target.id === id) closeModal(id);
+    }
+
+    function selectAthena(num) {
+      currentAthenaQ = num;
+      currentAthenaFilter = "All";
+      athenaSortCol = null;
+      const q = ATHENA_DATA[num];
+      document.getElementById("athena-qid").textContent = q.qid;
+      document.getElementById("athena-sql").textContent = q.sql;
+      document.getElementById("athena-chart-title").textContent = q.title;
+      document.getElementById("athena-search").value = "";
+
+      [1, 2, 3].forEach((i) => {
+        document.getElementById("aq-btn-" + i).style.borderColor = (i === num) ? "var(--cyan)" : "rgba(148,163,184,0.18)";
+      });
+
+      const bar = document.getElementById("athena-progress");
+      bar.style.width = "18%";
+      setTimeout(() => { bar.style.width = "100%"; }, 80);
+
+      const pillBox = document.getElementById("athena-pills");
+      pillBox.innerHTML = "";
+      q.filters.forEach((f) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "mini-btn" + (f === "All" ? " active" : "");
+        b.textContent = f;
+        b.onclick = () => {
+          currentAthenaFilter = f;
+          Array.from(pillBox.children).forEach((c) => c.classList.toggle("active", c.textContent === f));
+          renderAthenaTable();
+        };
+        pillBox.appendChild(b);
+      });
+
+      renderAthenaChart(num);
+      renderAthenaTable();
+    }
+
+    function renderAthenaChart(num) {
+      const box = document.getElementById("athena-chart");
+      if (num === 1) {
+        const r = 58, c = 2 * Math.PI * r;
+        const aLen = c * 0.898, rLen = c * 0.102;
+        box.innerHTML = `
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:18px; width:100%;">
+            <svg viewBox="0 0 156 156" style="width:146px; height:146px;">
+              <circle cx="78" cy="78" r="${r}" fill="none" stroke="#1e293b" stroke-width="16"/>
+              <circle cx="78" cy="78" r="${r}" fill="none" stroke="#22c55e" stroke-width="16" stroke-dasharray="${aLen.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 78 78)"/>
+              <circle cx="78" cy="78" r="${r}" fill="none" stroke="#ef4444" stroke-width="16" stroke-dasharray="${rLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="-${aLen.toFixed(1)}" transform="rotate(-90 78 78)"/>
+              <text x="78" y="75" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">25,198</text>
+              <text x="78" y="92" text-anchor="middle" fill="#94a3b8" font-size="9.5">FLOWS</text>
+            </svg>
+            <div class="mono" style="font-size:11px; display:flex; flex-direction:column; gap:8px;">
+              <div style="padding:8px 10px; border-radius:8px; background:rgba(34,197,94,0.12); border:1px solid rgba(34,197,94,0.35);">
+                <div style="color:#4ade80; font-weight:700;">● ACCEPT — 89.8%</div>
+                <div style="color:#e2e8f0;">22,635 flows • 121,061 pkts</div>
+              </div>
+              <div style="padding:8px 10px; border-radius:8px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.35);">
+                <div style="color:#f87171; font-weight:700;">● REJECT — 10.2%</div>
+                <div style="color:#e2e8f0;">2,563 flows • 4,272 pkts</div>
+              </div>
+            </div>
+          </div>`;
+      } else if (num === 2) {
+        const top = ATHENA_DATA[2].rows.slice(0, 6);
+        const bars = top.map((r, i) => {
+          const w = Math.max(22, Math.round((r.count / 83) * 215));
+          const col = r.cat === "IR Quarantine" ? "#ef4444" : (r.cat === "Egress Blocked" ? "#f59e0b" : "#a855f7");
+          const y = 10 + i * 26;
+          return `<text x="148" y="${y + 12}" text-anchor="end" fill="#cbd5e1" font-size="9.8" font-family="monospace">${r.src} :${r.port}</text>
+                  <rect x="155" y="${y}" width="${w}" height="16" rx="4" fill="${col}"/>
+                  <text x="${162 + w}" y="${y + 12}" fill="#fff" font-size="10" font-family="monospace" font-weight="700">${r.count}</text>`;
+        }).join("");
+        box.innerHTML = `<svg viewBox="0 0 420 170" style="width:100%; height:auto;">${bars}</svg>`;
+      } else {
+        box.innerHTML = `
+          <div class="mono" style="width:100%; font-size:11px; display:flex; flex-direction:column; gap:10px;">
+            <div style="padding:10px; border-radius:8px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.38);">
+              <div style="color:#fca5a5; font-weight:700; margin-bottom:4px;">POST-QUARANTINE BLOCKED (40 REJECT FLOWS)</div>
+              <div style="color:#e2e8f0;">Port 443 HTTPS Egress: 24 flows (152 pkts) • Port 123 NTP: 16 flows (16 pkts)</div>
+            </div>
+            <div style="padding:10px; border-radius:8px; background:rgba(34,197,94,0.12); border:1px solid rgba(34,197,94,0.35);">
+              <div style="color:#86efac; font-weight:700; margin-bottom:4px;">PRE-QUARANTINE BASELINE (1,228 ACCEPT FLOWS)</div>
+              <div style="color:#e2e8f0;">Port 80 HTTP: 1,143 • Port 443 SSM: 49 • Ephemeral: 31 • RDS 3306: 5</div>
+            </div>
+          </div>`;
+      }
+    }
+
+    function renderAthenaTable() {
+      const q = ATHENA_DATA[currentAthenaQ];
+      const term = (document.getElementById("athena-search").value || "").toLowerCase().trim();
+      const thead = document.getElementById("athena-thead");
+      const tbody = document.getElementById("athena-tbody");
+
+      thead.innerHTML = `<tr>${q.cols.map((c, idx) => `<th onclick="sortAthena(${idx})">${c} ${athenaSortCol === idx ? (athenaSortAsc ? "▲" : "▼") : ""}</th>`).join("")}</tr>`;
+      let rows = [...q.rows];
+      if (currentAthenaFilter !== "All") rows = rows.filter((r) => r.cat === currentAthenaFilter || r.action === currentAthenaFilter);
+      if (term) rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(term));
+
+      if (athenaSortCol !== null) {
+        const keyMap = {
+          1: ["action", "flows", "share", "packets", "bytes"],
+          2: ["eni", "src", "dst", "port", "proto", "count", "cat"],
+          3: ["eni", "action", "port", "svc", "flows", "packets"]
+        }[currentAthenaQ];
+        const k = keyMap[athenaSortCol];
+        rows.sort((a, b) => typeof a[k] === "number" ? (athenaSortAsc ? a[k] - b[k] : b[k] - a[k]) : (athenaSortAsc ? String(a[k]).localeCompare(String(b[k])) : String(b[k]).localeCompare(String(a[k]))));
+      }
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="${q.cols.length}" style="text-align:center; color:var(--text-muted); padding:16px;">No matching records.</td></tr>`;
+        return;
+      }
+
+      if (currentAthenaQ === 1) {
+        tbody.innerHTML = rows.map((r) => `<tr>
+          <td><span class="badge-chip" style="background:${r.action === "ACCEPT" ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)"}; color:${r.action === "ACCEPT" ? "#86efac" : "#fca5a5"};">${r.action}</span></td>
+          <td class="mono" style="font-weight:700;">${r.flows.toLocaleString()}</td>
+          <td class="mono" style="color:var(--cyan);">${r.share}</td>
+          <td class="mono">${r.packets.toLocaleString()}</td>
+          <td class="mono">${r.bytes.toLocaleString()}</td>
+        </tr>`).join("");
+      } else if (currentAthenaQ === 2) {
+        tbody.innerHTML = rows.map((r) => `<tr>
+          <td class="mono" style="color:var(--cyan);">${r.eni}</td>
+          <td class="mono">${r.src}</td>
+          <td class="mono">${r.dst}</td>
+          <td class="mono" style="color:var(--amber); font-weight:700;">${r.port}</td>
+          <td class="mono">${r.proto}</td>
+          <td class="mono" style="color:#f87171; font-weight:800;">${r.count}</td>
+          <td><strong style="color:#fff;">${r.cat}</strong><div style="font-size:10.5px; color:var(--text-muted);">${r.note}</div></td>
+        </tr>`).join("");
+      } else {
+        tbody.innerHTML = rows.map((r) => `<tr>
+          <td class="mono" style="color:var(--cyan);">${r.eni}</td>
+          <td><span class="badge-chip" style="background:${r.action === "REJECT" ? "rgba(239,68,68,0.2)" : "rgba(34,197,94,0.2)"}; color:${r.action === "REJECT" ? "#fca5a5" : "#86efac"};">${r.action}</span></td>
+          <td class="mono" style="color:var(--amber); font-weight:700;">${r.port}</td>
+          <td>${r.svc}</td>
+          <td class="mono" style="font-weight:700;">${r.flows.toLocaleString()}</td>
+          <td class="mono">${r.packets.toLocaleString()}</td>
+        </tr>`).join("");
+      }
+    }
+
+    function sortAthena(idx) {
+      if (athenaSortCol === idx) athenaSortAsc = !athenaSortAsc;
+      else { athenaSortCol = idx; athenaSortAsc = false; }
+      renderAthenaTable();
+    }
+
+    function copyAthenaSql() {
+      copyText(ATHENA_DATA[currentAthenaQ].sql, "Copied Athena Query " + currentAthenaQ + " SQL");
+    }
+
+    function toggleVxlanLayer(layer, btn) {
+      const box = document.getElementById("vxlan-box");
+      const on = box.classList.toggle(layer === "outer" ? "vxlan-outer-hl" : "vxlan-inner-hl");
+      btn.classList.toggle("active", on);
+    }
+
+    function replayIrModal() {
+      if (irModalTimer) clearInterval(irModalTimer);
+      let s = 1;
+      const highlight = (n) => {
+        document.querySelectorAll(".ir-step-card").forEach((c) => {
+          const active = Number(c.dataset.step) === n;
+          c.style.opacity = active ? "1" : "0.52";
+          c.style.boxShadow = active ? "0 0 22px rgba(0, 240, 255, 0.25)" : "none";
+        });
+      };
+      highlight(s);
+      irModalTimer = setInterval(() => {
+        s++;
+        if (s > 5) {
+          clearInterval(irModalTimer);
+          document.querySelectorAll(".ir-step-card").forEach((c) => { c.style.opacity = "1"; c.style.boxShadow = "none"; });
+          showToast("INC-2026-001 5-Step Replay Complete");
+          return;
+        }
+        highlight(s);
+      }, 1050);
+    }
+
+    function renderDomains() {
+      document.getElementById("domains-grid").innerHTML = DOMAINS.map((d) => `
+        <div class="panel-box" style="display:flex; flex-direction:column; justify-content:space-between; gap:8px; border-top:2px solid ${d.color};">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <span class="mono" style="font-size:10.5px; font-weight:800; color:${d.color};">DOMAIN ${d.num}</span>
+              <span class="mono" style="font-size:10px; color:var(--emerald);">✓ VERIFIED</span>
+            </div>
+            <div style="font-size:12.8px; font-weight:800; color:#fff; margin-bottom:5px;">${d.title}</div>
+            <div style="font-size:11.3px; color:var(--text-muted); line-height:1.48;">${d.proof}</div>
+          </div>
+          <button type="button" class="mini-btn" style="align-self:flex-start;" onclick="closeModal('modal-inventory'); flyToPreset('${d.cam}'); selectNode('${d.node}');">Focus in 3D →</button>
+        </div>
+      `).join("");
+    }
+
+    function renderAuditGrid(doneCount = 15) {
+      document.getElementById("audit-grid").innerHTML = AUDIT_CHECKS.map((label, idx) => {
+        const done = idx < doneCount;
+        return `<div style="padding:6px 9px; border-radius:7px; background:#040814; border:1px solid ${done ? "rgba(34,197,94,0.45)" : "rgba(148,163,184,0.18)"}; display:flex; justify-content:space-between; font-size:11px;">
+          <span style="color:#cbd5e1;">${label}</span>
+          <span class="mono" style="font-weight:700; color:${done ? "#4ade80" : "#64748b"};">${done ? "✓ 0" : "..."}</span>
+        </div>`;
+      }).join("");
+    }
+
+    function runTeardownSim() {
+      if (teardownTimer) clearInterval(teardownTimer);
+      let count = 0;
+      const st = document.getElementById("teardown-status");
+      st.textContent = "Running reverse-dependency cleanup (SOC & IR → Edge & Hybrid → Core VPC)...";
+      renderAuditGrid(0);
+      teardownTimer = setInterval(() => {
+        count++;
+        renderAuditGrid(count);
+        if (count >= AUDIT_CHECKS.length) {
+          clearInterval(teardownTimer);
+          st.textContent = "CLEANUP VERIFIED: 15/15 AWS resource checks confirmed empty in us-east-1.";
+          showToast("cleanup_all.sh Audit Complete — 15/15 Verified");
+        }
+      }, 130);
+    }
+
+    function setInvLayer(layer, btn) {
+      currentInvLayer = layer;
+      document.querySelectorAll("#inv-layer-filters .mini-btn").forEach((b) => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      renderInventory();
+    }
+
+    function renderInventory() {
+      const q = (document.getElementById("inv-search").value || "").toLowerCase().trim();
+      const filtered = INVENTORY.filter((item) => {
+        const lMatch = currentInvLayer === "ALL" || item.layer === currentInvLayer;
+        const tMatch = !q || (item.name + " " + item.id + " " + item.layer + " " + item.detail).toLowerCase().includes(q);
+        return lMatch && tMatch;
+      });
+      const tbody = document.getElementById("inv-tbody");
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:16px;">No matching resources.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map((item) => `<tr>
+        <td style="font-weight:600; color:#fff;">${item.name}</td>
+        <td class="mono" style="color:var(--cyan); word-break:break-all; max-width:300px;">${item.id}</td>
+        <td><span class="badge-chip" style="background:rgba(56,189,248,0.14); color:#bae6fd;">${item.layer}</span></td>
+        <td style="color:var(--text-muted); font-size:11.2px;">${item.detail}</td>
+        <td style="text-align:right;"><button type="button" class="mini-btn" onclick="copyText('${item.id.replace(/'/g, "\\'")}', 'Copied ${item.name}')">Copy</button></td>
+      </tr>`).join("");
+    }
+
+    function downloadTelemetryJson() {
+      try {
+        const blob = new Blob([JSON.stringify(ARCHITECT_TELEMETRY, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "aws_enterprise_security_telemetry.json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast("Downloaded Verified Telemetry JSON");
+      } catch (e) {
+        copyText(JSON.stringify(ARCHITECT_TELEMETRY, null, 2), "Copied Telemetry JSON");
+      }
+    }
+
+    /* -------------------------------------------------------------------------
+       11. KEYBOARD SHORTCUTS & BOOTSTRAP
+       ------------------------------------------------------------------------- */
+    window.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      const map = { "1": "normal", "2": "edge", "3": "microseg", "4": "mirror", "5": "ir", "6": "hybrid" };
+      if (map[e.key]) { setScenario(map[e.key]); return; }
+      if (e.code === "Space") { e.preventDefault(); toggleAutoOrbit(); }
+      else if (e.key === "r" || e.key === "R") { flyToPreset("overview"); }
+      else if (e.key === "h" || e.key === "H") { toggleHudVisibility(); }
+      else if (e.key === "Escape") {
+        ["modal-athena", "modal-ir", "modal-inventory"].forEach(closeModal);
+      }
+    });
+
+    window.onload = function () {
+      syncHudOffsets();
+      setTimeout(syncHudOffsets, 250);
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(syncHudOffsets);
+      }
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(syncHudOffsets);
+        const topEl = document.getElementById("hud-top");
+        const botEl = document.getElementById("hud-bottom");
+        if (topEl) ro.observe(topEl);
+        if (botEl) ro.observe(botEl);
+      }
+
+      renderDomains();
+      renderAuditGrid(15);
+      renderInventory();
+      selectAthena(1);
+
+      const ok = init3D();
+      setScenario("normal", true);
+      startWsHeartbeat();
+      if (ok) animate();
+    };
+  </script>
+</body>
+</html>
