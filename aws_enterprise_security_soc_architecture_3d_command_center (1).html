@@ -1,0 +1,272 @@
+<!-- ... existing code ... -->
+      --amber: #f59e0b;
+      --violet: #a855f7;
+      --blue: #3b82f6;
+
+      --hud-top-offset: 124px;
+      --hud-bottom-offset: 112px;
+
+      --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+<!-- ... existing code ... -->
+    /* Top Floating Header */
+    #hud-top {
+      position: fixed;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      padding: 8px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    .hud-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand-title {
+      font-size: clamp(0.95rem, 1.35vw, 1.18rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      text-shadow: 0 0 18px rgba(0, 240, 255, 0.32);
+    }
+<!-- ... existing code ... -->
+    .kpi-pill strong { color: #ffffff; }
+
+    /* Left Floating Column (Auto-spaced between Top & Bottom HUDs — zero overlap) */
+    #hud-left {
+      position: fixed;
+      left: 12px;
+      top: var(--hud-top-offset);
+      bottom: var(--hud-bottom-offset);
+      z-index: 18;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    /* Camera Presets Floating Left Pill */
+    #hud-camera {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: auto;
+    }
+    .cam-btn {
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 600;
+      text-align: left;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .cam-btn:hover { color: #fff; border-color: rgba(0, 240, 255, 0.4); }
+    .cam-btn.active {
+      color: #00f0ff;
+      background: rgba(0, 240, 255, 0.14);
+      border-color: rgba(0, 240, 255, 0.5);
+    }
+
+    /* Official AWS Color Legend Floating Pill */
+    #hud-legend {
+      padding: 8px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: auto;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .legend-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      box-shadow: 0 0 8px currentColor;
+    }
+    @media (max-height: 670px) {
+      #hud-legend { display: none; }
+    }
+
+    /* Collapsible HUD Cards */
+<!-- ... existing code ... -->
+    /* Right Floating Glass Panel (Inspector + WebSocket Terminal) */
+    #hud-right {
+      position: fixed;
+      top: var(--hud-top-offset);
+      right: 12px;
+      bottom: var(--hud-bottom-offset);
+      width: 306px;
+      z-index: 18;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+<!-- ... existing code ... -->
+    /* Hidden HUD Mode */
+    body.hud-hidden #hud-left,
+    body.hud-hidden #hud-right,
+    body.hud-hidden #hud-bottom {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(16px);
+    }
+
+    /* Responsive Adjustments */
+    @media (max-width: 1240px) {
+      #hud-right { width: 278px; }
+    }
+    @media (max-width: 820px) {
+      #hud-left { display: none; }
+      #hud-right { display: none; }
+      #hud-top { padding: 8px 10px; }
+    }
+<!-- ... existing code ... -->
+  <header id="hud-top" class="glass">
+    <div class="hud-top-row">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+        <h1 class="brand-title">AWS Enterprise Security &amp; <span style="color:var(--cyan);">SOC Architecture</span></h1>
+        <span class="solo-badge">
+<!-- ... existing code ... -->
+  <!-- =========================================================================
+       LEFT FLOATING CAMERA PRESETS & OFFICIAL AWS TAXONOMY LEGEND
+       ========================================================================= -->
+  <div id="hud-left">
+    <aside id="hud-camera" class="glass" aria-label="3D Camera Presets">
+      <div class="mono" style="font-size:9.5px; font-weight:700; color:var(--text-dim); letter-spacing:0.08em; padding:0 4px 2px;">3D CAMERA VIEWS</div>
+      <button type="button" class="cam-btn active" data-cam="overview" onclick="flyToPreset('overview')">1. Full Architecture</button>
+      <button type="button" class="cam-btn" data-cam="edge" onclick="flyToPreset('edge')">2. Global Edge &amp; WAF</button>
+      <button type="button" class="cam-btn" data-cam="core" onclick="flyToPreset('core')">3. Multi-AZ Core VPC</button>
+      <button type="button" class="cam-btn" data-cam="hybrid" onclick="flyToPreset('hybrid')">4. Hybrid TGW / VPN</button>
+      <button type="button" class="cam-btn" data-cam="soc" onclick="flyToPreset('soc')">5. SOC &amp; Forensics</button>
+      <div style="border-top:1px solid rgba(148,163,184,0.14); margin:3px 0;"></div>
+      <button type="button" class="cam-btn" id="btn-auto-orbit" onclick="toggleAutoOrbit()">Auto-Orbit: OFF</button>
+    </aside>
+
+    <aside id="hud-legend" class="glass" aria-label="Official AWS Color Taxonomy">
+      <div class="mono" style="font-size:9.5px; font-weight:700; color:var(--text-dim); letter-spacing:0.08em; margin-bottom:2px;">AWS TAXONOMY</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#ED7100; color:#ED7100;"></span>Compute (EC2)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#8C4FFF; color:#8C4FFF;"></span>Networking &amp; Athena</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#3B48CC; color:#3B48CC;"></span>Database (RDS MySQL)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#3F8624; color:#3F8624;"></span>Storage (S3 &amp; EBS)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#DD344C; color:#DD344C;"></span>Security (WAF &amp; IR)</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#E7157B; color:#E7157B;"></span>CloudWatch Alarm</div>
+    </aside>
+  </div>
+
+  <!-- =========================================================================
+       RIGHT FLOATING GLASS HUD: 3D NODE INSPECTOR + SIMULATED WEBSOCKET SOC TERMINAL
+       ========================================================================= -->
+<!-- ... existing code ... -->
+    // 3D Camera Presets aligned to the 4 AWS Architecture Zones (framed clear of HUD panels)
+    const CAM_PRESETS = {
+      overview: { target: [2.4, 1.3, -1.0],  radius: 47.5, theta: 0.14,  phi: 1.03 },
+      edge:     { target: [1.5, 5.4, -13.5], radius: 27,   theta: 0.05,  phi: 1.14 },
+      core:     { target: [0.2, 1.2, 2.3],   radius: 25,   theta: 0.14,  phi: 1.02 },
+      hybrid:   { target: [-17.5, 1.2, 2.5], radius: 20,   theta: -0.64, phi: 1.06 },
+      soc:      { target: [17.0, 1.2, 2.8],  radius: 20,   theta: 0.64,  phi: 1.06 }
+    };
+
+    const camState = {
+      target: null,
+      goalTarget: null,
+      spherical: { radius: 47.5, theta: 0.14, phi: 1.03 },
+      goalSpherical: { radius: 47.5, theta: 0.14, phi: 1.03 },
+      dragging: false,
+      rightDrag: false,
+      lastX: 0,
+      lastY: 0,
+      dragDist: 0,
+      autoOrbit: false
+    };
+
+    // Dynamically measure Top & Bottom HUD bars so side panels NEVER overlap on any screen size
+    function syncHudOffsets() {
+      const topEl = document.getElementById("hud-top");
+      const botEl = document.getElementById("hud-bottom");
+      const root = document.documentElement;
+      if (topEl) {
+        const topBottom = Math.ceil(topEl.getBoundingClientRect().bottom + 10);
+        root.style.setProperty("--hud-top-offset", `${topBottom}px`);
+      }
+      if (botEl) {
+        const botHeight = Math.ceil(botEl.getBoundingClientRect().height + 22);
+        root.style.setProperty("--hud-bottom-offset", `${botHeight}px`);
+      }
+    }
+
+    // Initialize Full-Screen Three.js WebGL Engine, Lighting, Zone Plates & Sculptures
+    function init3D() {
+      const container = document.getElementById("webgl-container");
+      const fallback = document.getElementById("webgl-fallback");
+      if (typeof THREE === "undefined" || !container) {
+        if (fallback) fallback.style.display = "flex";
+        return false;
+      }
+
+      try {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x040814);
+        scene.fog = new THREE.FogExp2(0x040814, 0.0078);
+
+        camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 260);
+        camState.target = new THREE.Vector3(2.4, 1.3, -1.0);
+        camState.goalTarget = new THREE.Vector3(2.4, 1.3, -1.0);
+<!-- ... existing code ... -->
+        // Responsive Viewport Resize Handler
+        window.addEventListener("resize", () => {
+          syncHudOffsets();
+          if (!camera || !renderer) return;
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        return true;
+<!-- ... existing code ... -->
+    window.onload = function () {
+      syncHudOffsets();
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(syncHudOffsets);
+        const topEl = document.getElementById("hud-top");
+        const botEl = document.getElementById("hud-bottom");
+        if (topEl) ro.observe(topEl);
+        if (botEl) ro.observe(botEl);
+      }
+
+      renderDomains();
+      renderAuditGrid(0);
+      renderInventory();
+      selectAthena(1);
+
+      const ok = init3D();
+      setScenario("normal", true);
+      if (ok) animate();
+    };
+  </script>
+</body>
+</html>
